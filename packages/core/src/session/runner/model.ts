@@ -7,6 +7,8 @@ import { Provider } from "@opencode/schema/provider"
 import { Context, Effect, Layer, Schema } from "effect"
 import type { SessionRequestKind } from "@opencode/plugin/effect/session"
 import { Agent } from "../../agent.js"
+import { Config } from "../../config.js"
+import { ConfigVariant } from "../../config/variant.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { SessionSchema } from "../schema.js"
@@ -37,7 +39,7 @@ export type Resolved = ModelResolver.Resolved
 
 export interface Interface {
   readonly select: (
-    session: SessionSchema.Info,
+    session: Pick<SessionSchema.Info, "id" | "model" | "agent">,
     available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
   ) => Effect.Effect<
     { readonly info: Model.Info; readonly variant: Model.VariantID | undefined },
@@ -47,7 +49,7 @@ export interface Interface {
   readonly resolve: (
     session: SessionSchema.Info,
     available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
-    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
   ) => Effect.Effect<Resolved, Error>
 }
 
@@ -83,10 +85,11 @@ const layer = Layer.effect(
   Effect.gen(function* () {
     const resolver = yield* ModelResolver.Service
     const agents = yield* Agent.Service
+    const config = yield* Config.Service
     const hooks = yield* PluginHooks.Service
     // Location plugins populate and filter the catalog asynchronously during layer startup.
     const select = Effect.fn("SessionRunnerModel.select")(function* (
-      session: SessionSchema.Info,
+      session: Pick<SessionSchema.Info, "id" | "model" | "agent">,
       available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
     ) {
       const find = (ref: Model.Ref) =>
@@ -98,21 +101,23 @@ const layer = Layer.effect(
         if (info) return { info, variant: session.model.variant }
         return yield* new ModelUnavailableError({ providerID: session.model.providerID, modelID: session.model.id })
       }
-      const agent = (yield* agents.select(session.agent)).info?.model
+      const selected = (yield* agents.select(session.agent)).info
+      const agent = selected?.model
       const preferred = agent && (yield* find(agent))
-      if (preferred) return { info: preferred, variant: agent.variant }
+      if (preferred) return { info: preferred, variant: yield* ConfigVariant.select(config, selected, agent) }
       const info = yield* resolver.fallback()
-      if (info) return { info, variant: undefined }
+      if (info) return { info, variant: yield* ConfigVariant.select(config, selected, info) }
       return yield* new ModelNotSelectedError({ sessionID: session.id })
     })
     return Service.of({
       select,
       resolve: Effect.fn("SessionRunnerModel.resolve")(function* (session, available, request) {
         const selected = yield* select(session, available)
+        const variant = request.variant ?? selected.variant
         const ref = Model.Ref.make({
           providerID: selected.info.providerID,
           id: selected.info.id,
-          ...(selected.variant === undefined ? {} : { variant: selected.variant }),
+          ...(variant === undefined ? {} : { variant }),
         })
         const model = (yield* hooks.trigger("session", "experimental.model.resolve", {
           sessionID: session.id,
@@ -121,7 +126,7 @@ const layer = Layer.effect(
           model: ref,
         })).model
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant)
+          return yield* resolver.resolveModel(selected.info, variant)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
         const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
         if (resolved) return resolved
@@ -134,5 +139,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [ModelResolver.node, Agent.node, PluginHooks.node],
+  deps: [ModelResolver.node, Agent.node, PluginHooks.node, Config.node],
 })

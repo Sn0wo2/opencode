@@ -8,6 +8,7 @@ import { ConfigAgent } from "@opencode/schema/config/agent"
 import { ConfigCommand } from "@opencode/schema/config/command"
 import { ConfigCompaction } from "@opencode/schema/config/compaction"
 import { ConfigFormatter } from "@opencode/schema/config/formatter"
+import { ConfigFork } from "@opencode/schema/config/fork"
 import { ConfigLSP } from "@opencode/schema/config/lsp"
 import { ConfigMedia } from "@opencode/schema/config/media"
 import { ConfigModel } from "@opencode/schema/config/model"
@@ -236,6 +237,7 @@ export function normalize(input: unknown): Result {
     websearch: Info.fields.websearch,
     worktree: Info.fields.worktree,
     warming: Info.fields.warming,
+    ...ConfigFork.fields,
   }
   Object.entries(nativeAtomic).forEach(([key, schema]) => {
     if (!own(input, key)) return
@@ -689,7 +691,7 @@ function diagnoseSelection(value: Record<string, unknown>, path: string[], diagn
   if (
     own(value, "variant") &&
     typeof value.variant === "string" &&
-    (!modelValid || value.variant.length === 0 || value.variant.includes("#"))
+    (value.variant.length === 0 || value.variant.includes("#"))
   )
     diagnostics.push({
       kind: "unsupported",

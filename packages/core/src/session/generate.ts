@@ -21,6 +21,7 @@ import type { Snapshot } from "../tool.js"
 import type { SessionRunnerModel } from "./runner/model.js"
 import type { SessionSchema } from "./schema.js"
 import { SessionUsage } from "./usage.js"
+import { SessionVariant } from "./variant.js"
 
 export type Error =
   | AgentNotFoundError
@@ -33,6 +34,7 @@ export type Result = SessionUsage.Recorded & {
   readonly text: string
   /** With `output`, the arguments the model passed to the forced output tool, not yet checked against the schema. */
   readonly output?: unknown
+  readonly experimental?: { readonly model: Model.Ref }
 }
 
 /** The forced tool a request with `output` answers through. */
@@ -48,6 +50,7 @@ export interface Input {
   readonly model?: Model.Ref
   /** A JSON Schema with an object root. The model must answer by calling {@link OUTPUT_TOOL} with matching arguments. */
   readonly output?: JsonSchema.JsonSchema
+  readonly experimental?: SessionVariant.Options
 }
 
 /**
@@ -63,14 +66,15 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
   return yield* Effect.gen(function* () {
     yield* Plugin.awaitActivation
     const context = yield* SessionContext.Service
+    const options = yield* SessionVariant.generate(input)
     // Without history, skip context.select() (MCP flush, tool snapshot, and instruction loading) so parallel llm() calls
     // don't pay full session-preflight overhead only to discard the result.
     const prepared = yield* input.history === false
       ? Effect.gen(function* () {
           const agent = input.session.agent ?? Agent.defaultID
           const model = yield* context.resolveModel(
-            input.model === undefined ? input.session : { ...input.session, model: input.model },
-            { kind: "generate", agent },
+            options.model === undefined ? input.session : { ...input.session, model: options.model },
+            { kind: "generate", agent, variant: options.variant },
           )
           const req = yield* context.request.generate({
             session: input.session,
@@ -78,7 +82,7 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
             model,
             tools: input.output === undefined ? undefined : outputTools(input.output),
             system: input.system === undefined ? [] : [SystemPart.make(input.system)],
-            messages: [Message.user(input.prompt)],
+            messages: [Message.user(options.prompt)],
             ...(input.output === undefined ? {} : { toolChoice: OUTPUT_TOOL }),
           })
           return { session: input.session, model, prepared: req }
@@ -86,8 +90,8 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
       : Effect.gen(function* () {
           const selection = yield* context.select(input.session.id)
           const model = yield* context.resolveModel(
-            input.model === undefined ? selection.session : { ...selection.session, model: input.model },
-            { kind: "generate", agent: selection.agent.id },
+            options.model === undefined ? selection.session : { ...selection.session, model: options.model },
+            { kind: "generate", agent: selection.agent.id, variant: options.variant },
           )
           const history = yield* SessionHistory.preview(
             database.db,
@@ -111,7 +115,7 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
             messages: [
               ...transcript.messages,
               ...(history.instructionUpdate ? [Message.system(history.instructionUpdate)] : []),
-              Message.user(input.prompt),
+              Message.user(options.prompt),
             ],
             ...(input.output === undefined ? {} : { toolChoice: OUTPUT_TOOL }),
           })
@@ -147,7 +151,12 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
     const usage = SessionUsage.record(response.usage, prepared.model.cost)
     yield* bus.publish(SessionEvent.UsageRecorded, { sessionID: prepared.session.id, source: "generate", ...usage })
     const call = input.output === undefined ? undefined : response.toolCalls.find((item) => item.name === OUTPUT_TOOL)
-    return { text: response.text, ...(call === undefined ? {} : { output: call.input }), ...usage }
+    return {
+      text: response.text,
+      ...(call === undefined ? {} : { output: call.input }),
+      ...usage,
+      experimental: { model: prepared.model.ref },
+    }
   }).pipe(instances.provide(input.session))
 })
 

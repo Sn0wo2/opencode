@@ -4,6 +4,7 @@ import { searchSignature, toolExpression } from "@opencode/codemode"
 import { Effect, Schema } from "effect"
 import { Instructions } from "../instructions/index.js"
 import { CodeModeCatalog } from "./catalog.js"
+import { CodeModePrompt } from "./prompt.js"
 
 // prettier-ignore
 const prompt = (hasMoreTools: boolean) => `# Code Mode
@@ -24,7 +25,7 @@ const searchNote = `You can also look up tools that aren't listed with the globa
 
 const UPDATE_BUDGET = 1_000
 
-export function render(catalog: CodeModeCatalog.Summary) {
+export function render(catalog: CodeModeCatalog.Summary, template?: string) {
   if (catalog.total === 0)
     return "No Code Mode tools are currently available. Later Code Mode catalog updates may add or remove tools. Do not call `execute` unless there is at least one available Code Mode tool."
 
@@ -32,6 +33,8 @@ export function render(catalog: CodeModeCatalog.Summary) {
     return [CodeModeCatalog.namespaceLine(namespace), ...namespace.entries.map((entry) => entry.line)]
   })
 
+  if (template !== undefined)
+    return CodeModePrompt.catalog(template, prompt(!complete(catalog)), complete(catalog) ? "" : searchNote, tools)
   return `${prompt(!complete(catalog))}
 
 ${tools.join("\n")}`
@@ -44,10 +47,11 @@ export function update(
   previous: CodeModeCatalog.Summary,
   current: CodeModeCatalog.Summary,
   lookup: (path: string) => CodeModeCatalog.Listing | undefined,
+  template?: string,
 ) {
   const replacement = `The Code Mode tool catalog has changed. This catalog supersedes the previous Code Mode tool catalog.
 
-${render(current)}`
+${render(current, template)}`
   if (current.total === 0 || previous.total === 0) return replacement
 
   const namespaces = Instructions.diffByKey(
@@ -151,17 +155,22 @@ function fit(
 const key = Instructions.Key.make("core/codemode")
 const codec = Schema.toCodecJson(CodeModeCatalog.Summary)
 
-export const make = (inventory?: CodeModeCatalog.Inventory): Instructions.List => {
+export const make = (inventory?: CodeModeCatalog.Inventory, template?: string): Instructions.List => {
   const catalog = inventory === undefined ? Instructions.removed : CodeModeCatalog.summarize(inventory)
   return Instructions.make({
     key,
     codec,
     read: Effect.succeed(catalog),
     render: {
-      initial: render,
+      initial: (current) => render(current, template),
       // Rendered once, against the inventory that produced `current`, and stored with the update.
       changed: (previous, current) =>
-        update(previous, current, inventory === undefined ? () => undefined : CodeModeCatalog.lookup(inventory)),
+        update(
+          previous,
+          current,
+          inventory === undefined ? () => undefined : CodeModeCatalog.lookup(inventory),
+          template,
+        ),
       removed: () =>
         "The `execute` tool is no longer available. Permitted tools are now available as direct tool calls.",
     },

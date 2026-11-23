@@ -6,6 +6,7 @@ import { setTimeout } from "node:timers/promises"
 import { readStdin } from "./util/io"
 import { createMiniHost, INTERACTIVE_INPUT_ERROR, usingInteractiveStdin } from "./mini-host"
 import { parseSessionTargetModel, resolveSessionTarget, type SessionTargetPreparation } from "./session-target"
+import { prepareVariant } from "./session-variant"
 import { Env } from "./env"
 
 export type MiniCommandInput = {
@@ -17,6 +18,7 @@ export type MiniCommandInput = {
   session?: string
   fork?: boolean
   model?: string
+  variant?: string
   agent?: string
   prompt?: string
   replay?: boolean
@@ -43,7 +45,7 @@ export async function runMini(input: MiniCommandInput) {
       const environment = input.server.reconnect ? Env.session() : undefined
       const requested = parseModel(input.model)
       const model = requested ? { providerID: requested.providerID, modelID: requested.id } : undefined
-      const prepare = prepareTarget(input.agent)
+      const prepare = prepareTarget(input.agent, input.variant)
       const resolveTarget = async (initial: OpenCodeClient, signal: AbortSignal) => {
         const resolved = await resolveMiniTarget({
           sdk: initial,
@@ -97,7 +99,7 @@ export async function runMini(input: MiniCommandInput) {
           model: next.model
             ? { providerID: next.model.providerID, id: next.model.modelID, variant: next.variant }
             : undefined,
-          prepare,
+          prepare: prepareTarget(input.agent, next.model === undefined ? next.variant : undefined),
           signal,
         }).then((target) => ({
           sessionID: target.session.id,
@@ -118,7 +120,7 @@ export async function runMini(input: MiniCommandInput) {
         createSession: create,
         agent: input.agent,
         model,
-        variant: requested?.variant,
+        variant: input.variant ?? requested?.variant,
         files: [],
         initialInput,
         replay: input.replay ?? true,
@@ -209,8 +211,8 @@ function parseModel(value?: string) {
   }
 }
 
-function prepareTarget(requestedAgent?: string): SessionTargetPreparation {
-  return async (input) => ({ model: input.model, agent: requestedAgent ?? input.agent })
+function prepareTarget(requestedAgent?: string, variant?: string): SessionTargetPreparation {
+  return (input) => prepareVariant(variant)({ ...input, agent: requestedAgent ?? input.agent })
 }
 
 function fail(message: string): never {

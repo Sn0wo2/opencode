@@ -16,6 +16,7 @@ import { FileAccess } from "../../file-access.js"
 import { BlobStore } from "../../blob-store.js"
 import { Job } from "../../job.js"
 import { Model } from "../../model.js"
+import { ModelResolver } from "../../model-resolver.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { BackgroundResult } from "../../session/background-result.js"
@@ -76,6 +77,9 @@ export const Input = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({
     description:
       'NEVER set this unless the user explicitly asks for a particular video model. The value is written as "providerID/modelID". Do not guess the ID: look it up with the models tool using type: "video", filtering to your own provider first.',
+  }),
+  variant: Schema.optionalKey(Model.VariantID).annotate({
+    description: "Variant of the selected or inherited video model. Only set this when the user asks for a variant.",
   }),
   path: Schema.optionalKey(Schema.String).annotate({
     description:
@@ -300,7 +304,16 @@ export const Plugin = {
           execute: (input, context) =>
             Effect.gen(function* () {
               const model = yield* resolveModel(input.model, context.sessionID)
-              const ref = `${model.providerID}/${model.id}`
+              const variant =
+                input.variant ??
+                (input.model === undefined
+                  ? configuredVariant(yield* config.entries(), model)
+                  : Model.Ref.parse(input.model).variant)
+              if (variant !== undefined)
+                yield* ModelResolver.withVariant(model, variant).pipe(
+                  Effect.mapError((error) => new ToolFailure({ message: error.message, error })),
+                )
+              const ref = `${model.providerID}/${model.id}${variant ? `#${variant}` : ""}`
               if (input.aspect !== undefined && !Schema.is(VideoAspectRatio)(input.aspect))
                 return yield* new ToolFailure({
                   message: `Invalid aspect "${input.aspect}". Use "width:height", such as "16:9", or "auto".`,
@@ -335,7 +348,7 @@ export const Plugin = {
               // Submitting runs in the foreground so a rejected request fails the call; the wait runs as a job.
               const started = yield* videos.start(
                 {
-                  model: Model.Ref.make({ providerID: model.providerID, id: model.id }),
+                  model: Model.Ref.make({ providerID: model.providerID, id: model.id, variant }),
                   prompt: input.prompt,
                   start,
                   end,
@@ -390,6 +403,15 @@ function videoGenerate(entries: readonly Entry[]) {
 function configuredModel(entries: readonly Entry[]) {
   const value = videoGenerate(entries)
   return typeof value === "object" ? value.model : undefined
+}
+
+function configuredVariant(entries: readonly Entry[], model: Model.Info) {
+  const value = videoGenerate(entries)
+  if (typeof value !== "object") return
+  if (value.model === undefined) return value.variant
+  return value.model.providerID === model.providerID && value.model.model === model.id
+    ? (value.model.variant ?? value.variant)
+    : undefined
 }
 
 function urlType(url: string) {

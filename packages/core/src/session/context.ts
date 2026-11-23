@@ -8,7 +8,9 @@ import type { SessionRequestKind } from "@opencode/plugin/effect/session"
 import { CodeModeAgents } from "../codemode/agents.js"
 import { CodeModeApi } from "../codemode/api.js"
 import { CodeModeInstructions } from "../codemode/instructions.js"
+import { CodeModePrompt } from "../codemode/prompt.js"
 import { CodeModeTool } from "../codemode/tool.js"
+import { Config } from "../config.js"
 import { Database } from "../database/database.js"
 import { Environment } from "../environment/index.js"
 import { FileAccess } from "../file-access.js"
@@ -70,7 +72,7 @@ export interface Interface {
   readonly load: (selection: Selection) => Effect.Effect<Loaded, SessionRunnerModel.Error>
   readonly resolveModel: (
     session: SessionSchema.Info,
-    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
   ) => Effect.Effect<SessionRunnerModel.Resolved, SessionRunnerModel.Error>
   /** Selects auxiliary title capabilities without instruction or tool preflight. */
   readonly selectTitle: (session: SessionSchema.Info) => Effect.Effect<
@@ -97,6 +99,7 @@ const layer = Layer.effect(
     const discovery = yield* InstructionDiscovery.Service
     const entries = yield* InstructionEntry.Service
     const flags = yield* Flag.Service
+    const config = yield* Config.Service
     const environment = yield* Environment.Service
     const location = yield* Location.Service
     const sessionCwd = yield* SessionCwd.make
@@ -117,7 +120,7 @@ const layer = Layer.effect(
 
     const resolveModel = (
       session: SessionSchema.Info,
-      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
     ) => models.resolve(session, model.available, request)
 
     const selectTitle = Effect.fn("SessionContext.selectTitle")(function* (session: SessionSchema.Info) {
@@ -137,7 +140,7 @@ const layer = Layer.effect(
         // Without a lower variant, the primary model at its selected variant is already the fallback.
         const info = yield* model.get(primary.ref.providerID, primary.ref.id)
         const variant = info && lowerVariant(info, primary.ref.variant)
-        return variant && { info, variant }
+        return info && (variant !== undefined || agent.variant !== undefined) ? { info, variant } : undefined
       })
       const preferred =
         candidate &&
@@ -150,7 +153,7 @@ const layer = Layer.effect(
               ...(candidate.variant ? { variant: candidate.variant } : {}),
             }),
           },
-          { kind: "title", agent: agent.id },
+          { kind: "title", agent: agent.id, variant: agent.variant },
         ).pipe(Effect.orElseSucceed(() => undefined)))
       const selected = preferred ?? primary
       if (!selected) return
@@ -209,6 +212,7 @@ const layer = Layer.effect(
         },
         { concurrency: "unbounded" },
       )
+      const codemode = Config.latest(yield* config.entries(), "codemode")
       return {
         session,
         agent: { ...agent, info: agent.info },
@@ -216,7 +220,7 @@ const layer = Layer.effect(
         // prompt-cache prefix: user-level catalog and guidance, then project instructions, then
         // the date and environment, which vary by day and directory.
         instructions: Instructions.combine([
-          CodeModeInstructions.make(tools.codeModeCatalog),
+          CodeModeInstructions.make(tools.codeModeCatalog, codemode?.instructions),
           CodeModeAgents.instructions(codeModeAgents && tools.codeModeCatalog !== undefined),
           loaded.mcp,
           loaded.references,
@@ -229,7 +233,7 @@ const layer = Layer.effect(
           // Last: it changes whenever the user switches agents, so the sources above stay cached.
           AgentInstructions.make(agent.info),
         ]),
-        tools,
+        tools: CodeModePrompt.tools(tools, fullCodeMode ? codemode?.full_prompt : codemode?.prompt),
       }
     })
 
@@ -277,6 +281,7 @@ export const node = makeLocationNode({
     Agent.node,
     CodeModeAgents.node,
     CodeModeApi.node,
+    Config.node,
     Model.node,
     Database.node,
     Environment.node,

@@ -27,6 +27,7 @@ import { App } from "./app.js"
 import { Slug } from "./util/slug.js"
 import path from "path"
 import { SessionRunner } from "./session/runner/index.js"
+import { SessionVariant } from "./session/variant.js"
 import { SessionStore } from "./session/store.js"
 import { SessionExecution } from "./session/execution.js"
 import {
@@ -94,6 +95,7 @@ type CreateBaseInput = {
   title?: string
   agent?: Agent.ID
   model?: Model.Ref
+  variant?: string
   metadata?: SessionSchema.Metadata
   permissions?: Permission.Ruleset
   /** Experimental: a working directory for bare paths and commands; a child inherits its parent's when omitted. */
@@ -138,7 +140,11 @@ export interface Interface {
     },
     InvalidListCursorError
   >
-  readonly create: (input: CreateInput) => Effect.Effect<SessionSchema.Info, NotFoundError>
+  readonly create: (input: CreateInput) => Effect.Effect<SessionSchema.Info, NotFoundError | SessionVariant.Error>
+  readonly selectVariant: (
+    session: SessionVariant.Selection,
+    variant: string,
+  ) => Effect.Effect<Model.Ref, SessionVariant.Error>
   readonly fork: (
     input: ForkInput,
   ) => Effect.Effect<SessionSchema.Info, NotFoundError | MessageNotFoundError | ForkEmptyError>
@@ -301,6 +307,7 @@ const layer = Layer.effect(
       Object.hasOwn(SessionEvent.Durable.cases, item.type)
 
     const result = Service.of({
+      selectVariant: (session, requested) => SessionVariant.select(locations, session, requested),
       create: Effect.fn("Session.create")(function* (input) {
         const sessionID = input.id ?? SessionSchema.ID.create()
         const recorded = yield* store.get(sessionID)
@@ -311,6 +318,13 @@ const layer = Layer.effect(
         if (location === undefined)
           return yield* Effect.die(new Error("Session.create requires either location or an existing parentID"))
         const project = yield* projects.resolve(location.directory)
+        const model =
+          input.variant === undefined
+            ? input.model
+            : yield* result.selectVariant(
+                { id: sessionID, location, agent: input.agent, model: input.model },
+                input.variant,
+              )
         const projected = yield* bus
           .publish(
             SessionEvent.Created,
@@ -328,7 +342,7 @@ const layer = Layer.effect(
               // location, so host policies that read them treat the family uniformly.
               metadata: input.metadata ?? parent?.metadata,
               permissions: input.permissions ?? parent?.permissions,
-              model: input.model,
+              model,
             },
             { location },
           )

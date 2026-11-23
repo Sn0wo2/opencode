@@ -31,6 +31,7 @@ import { ModelRetry } from "./model-retry.js"
 export interface TextInput {
   readonly prompt: string
   readonly model?: Model.Ref
+  readonly variant?: string
 }
 
 export interface VideoInput {
@@ -146,8 +147,8 @@ export const layer = Layer.effect(
 
     const runText = Effect.fn("Generate.text")(function* (input: TextInput) {
       const resolved = yield* resolver
-        .resolve(input.model)
-        .pipe(Effect.mapError((error) => resolutionError(input.model, "chat", error)))
+        .resolve(input.model, input.variant === undefined ? undefined : Model.VariantID.make(input.variant))
+        .pipe(Effect.mapError((error) => resolutionError(input.model, "chat", error, input.variant)))
       if (!resolved && input.model) return yield* missing(input.model, "chat")
       if (!resolved)
         return yield* new UnavailableError({ message: "No model specified and no supported model is available" })
@@ -330,8 +331,10 @@ function plainJson(value: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value))
 }
 
-function resolutionError(ref: Model.Ref | undefined, type: Model.Type, error: ModelResolver.Error) {
+function resolutionError(ref: Model.Ref | undefined, type: Model.Type, error: ModelResolver.Error, variant?: string) {
   if (error._tag === "Integration.Authorization") return error
+  if (error._tag === "SessionRunnerModel.VariantUnavailableError" && variant !== undefined)
+    return new InvalidRequestError({ message: error.message, field: "variant" })
   if (!ref) return new UnavailableError({ message: error.message, service: error.providerID })
   switch (error._tag) {
     case "SessionRunnerModel.VariantUnavailableError":

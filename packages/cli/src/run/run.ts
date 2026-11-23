@@ -8,6 +8,7 @@ import path from "node:path"
 import { readStdin, readStdinIfReady } from "../util/io"
 import { ServerConnection } from "../services/server-connection"
 import { createWorktreeLocation, parseSessionTargetModel, resolveSessionTarget } from "../session-target"
+import { prepareVariant } from "../session-variant"
 import { toolInlineInfo } from "@opencode/tui/mini/tool"
 import { runNonInteractivePrompt } from "./noninteractive"
 import { UI } from "./ui"
@@ -22,6 +23,7 @@ export type RunCommandInput = {
   fork?: boolean
   worktree?: string | true
   model?: string
+  variant?: string
   agent?: string
   format: "default" | "json"
   file: string[]
@@ -107,8 +109,9 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
     prepare: async (next) => {
       if (explicit?.variant && !next.model)
         throw new RunTargetError("Cannot select a variant before selecting a model", next.session?.id)
-      return { model: next.model, agent: next.agent }
+      return prepareVariant(input.variant)(next)
     },
+    signal,
   }).catch((error) => {
     if (!(error instanceof RunTargetError)) throw error
     reportRunError(input, error.message, error.sessionID)
