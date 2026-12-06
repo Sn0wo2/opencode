@@ -11,6 +11,7 @@ import { CodeModeInstructions } from "../codemode/instructions.js"
 import { CodeModeRepl } from "../codemode/repl.js"
 import { CodeModeTool } from "../codemode/tool.js"
 import { BlobStore } from "../blob-store.js"
+import { Config } from "../config.js"
 import { Database } from "../database/database.js"
 import { Environment } from "../environment/index.js"
 import { FileAccess } from "../file-access.js"
@@ -84,7 +85,7 @@ export interface Interface {
   readonly attachmentPaths: (messages: ReadonlyArray<SessionMessage.Info>) => Effect.Effect<AttachmentPaths | undefined>
   readonly resolveModel: (
     session: SessionSchema.Info,
-    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
   ) => Effect.Effect<SessionRunnerModel.Resolved, SessionRunnerModel.Error>
   /** Selects auxiliary title capabilities without instruction or tool preflight. */
   readonly selectTitle: (session: SessionSchema.Info) => Effect.Effect<
@@ -112,6 +113,7 @@ const layer = Layer.effect(
     const entries = yield* InstructionEntry.Service
     const flags = yield* Flag.Service
     const blobs = yield* BlobStore.Service
+    const config = yield* Config.Service
     const environment = yield* Environment.Service
     const location = yield* Location.Service
     const sessionCwd = yield* SessionCwd.make
@@ -134,7 +136,7 @@ const layer = Layer.effect(
 
     const resolveModel = (
       session: SessionSchema.Info,
-      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
     ) => models.resolve(session, model.available, request).pipe(Effect.map(signatures.apply))
 
     const selectTitle = Effect.fn("SessionContext.selectTitle")(function* (session: SessionSchema.Info) {
@@ -154,7 +156,7 @@ const layer = Layer.effect(
         // Without a lower variant, the primary model at its selected variant is already the fallback.
         const info = yield* model.get(primary.ref.providerID, primary.ref.id)
         const variant = info && lowerVariant(info, primary.ref.variant)
-        return variant && { info, variant }
+        return info && (variant !== undefined || agent.variant !== undefined) ? { info, variant } : undefined
       })
       const preferred =
         candidate &&
@@ -167,7 +169,7 @@ const layer = Layer.effect(
               ...(candidate.variant ? { variant: candidate.variant } : {}),
             }),
           },
-          { kind: "title", agent: agent.id },
+          { kind: "title", agent: agent.id, variant: agent.variant },
         ).pipe(Effect.orElseSucceed(() => undefined)))
       const selected = preferred ?? primary
       if (!selected) return
@@ -217,8 +219,7 @@ const layer = Layer.effect(
           environment.id === Environment.localID ? (opencodeApi ? api : CodeModeApi.disabled) : CodeModeApi.unavailable,
         ).pipe(Context.add(Location.Service, location)),
         agents: agentRunner,
-        // An agent that can't run `execute` keeps every tool direct, so give it the flag-off policy.
-        tools: modelTools({ model: policyModel, websearch: hasWebSearch, fullCodeMode: mode.full }),
+        tools: modelTools({ model: policyModel, websearch: hasWebSearch }),
       })
       const cwd = yield* sessionCwd.current(session.id)
       const loaded = yield* Effect.all(
@@ -235,6 +236,8 @@ const layer = Layer.effect(
         },
         { concurrency: "unbounded" },
       )
+      const codemode = Config.latest(yield* config.entries(), "codemode")
+      const template = fullCodeMode ? codemode?.full_prompt : codemode?.prompt
       return {
         session,
         agent: { ...agent, info: agent.info },
@@ -242,7 +245,7 @@ const layer = Layer.effect(
         // prompt-cache prefix: user-level catalog and guidance, then project instructions, then
         // the date and environment, which vary by day and directory.
         instructions: Instructions.combine([
-          CodeModeInstructions.make(tools.codeModeCatalog),
+          CodeModeInstructions.make(tools.codeModeCatalog, codemode?.instructions),
           CodeModeAgents.instructions(
             codeModeAgents && tools.codeModeCatalog !== undefined,
             !Permission.Policy.isActionDenied(policy, "subagent"),
@@ -259,7 +262,17 @@ const layer = Layer.effect(
           // Last: it changes whenever the user switches agents, so the sources above stay cached.
           AgentInstructions.make(agent.info),
         ]),
-        tools,
+        tools:
+          template === undefined
+            ? tools
+            : {
+                ...tools,
+                definitions: tools.definitions.map((tool) =>
+                  tool.name === "execute"
+                    ? { ...tool, description: template.replaceAll("${default}", () => tool.description) }
+                    : tool,
+                ),
+              },
         ...(mode.repl === true ? { replModeKey: CodeModeRepl.modeKey(mode.agents) } : {}),
       }
     })
@@ -318,6 +331,7 @@ export const node = makeLocationNode({
     BlobStore.node,
     CodeModeAgents.node,
     CodeModeApi.node,
+    Config.node,
     Model.node,
     Database.node,
     Environment.node,

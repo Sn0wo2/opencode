@@ -37,6 +37,7 @@ import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
+import { SessionVariant } from "./variant.js"
 
 export type Settings = {
   auto: boolean
@@ -286,7 +287,9 @@ export const layer = Layer.effect(
       buffer: Settings["buffer"],
       native: boolean,
     ) {
-      const agent = native ? undefined : yield* agents.get(Agent.ID.make("compaction"))
+      const agent = native
+        ? undefined
+        : SessionVariant.agent(yield* agents.get(Agent.ID.make("compaction")), context.model.ref)
       const model =
         (agent?.model &&
           (yield* models
@@ -510,11 +513,14 @@ export const layer = Layer.effect(
       const keepID = background ? undefined : split.keepID
 
       const previous = previousCompaction(messages)
-      const prompt = buildPrompt(
-        previous !== undefined,
-        previous?.summary.includes(LEGACY_HEADING) ?? false,
-        yield* flags.enabled("compaction_jobs"),
-      )
+      const custom = (yield* agents.get(Agent.ID.make("compaction")))?.system
+      const prompt =
+        custom ??
+        buildPrompt(
+          previous !== undefined,
+          previous?.summary.includes(LEGACY_HEADING) ?? false,
+          yield* flags.enabled("compaction_jobs"),
+        )
       const headings = SUMMARY_TEMPLATE.split("\n").filter((line) => line.startsWith("##"))
       const filled = (text: string) => text.split("\n").some((line) => headings.includes(line.trim()))
       const prepared = yield* prepare(context, messages, budget)
@@ -535,6 +541,11 @@ export const layer = Layer.effect(
           )
           const reply = yield* stream(context, prompted, prepared, background)
           if (filled(reply.text)) return reply
+          if (custom !== undefined && reply.text.trim()) return reply
+          if (custom !== undefined)
+            return yield* Effect.fail<Failure>({
+              error: { type: "compaction.failed", message: "Compaction produced no summary" },
+            })
 
           const nudged = fitOutput(
             { ...prompted, messages: [...prompted.messages, Message.user(NUDGE)] },

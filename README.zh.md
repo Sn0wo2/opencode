@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **由 [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) 维护的 fork**：跟随上游 `dev`，并将 JavaScript CLI 以 [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode)（`opencode-patcher`）发布到 npm。
+> 实验性的原生 CLI 内置服务器，支持 Linux、macOS 和 Windows 的 x64 与 ARM64 架构。使用 `npm install -g @me0wo/opencode-native@latest` 安装，然后运行 `opencode-patcher-native`。它不会安装 `opencode-native` 命令。
+>
+> 相比上游新增：
+>
+> - **模型与提示词：** 可配置 BTW 和 Goal 的提示词与模型（`btw.prompt`、`btw.model`、`goal.prompt`、`goal.model`）、默认模型变体（`variant`）和自定义压缩摘要提示词（`agents.compaction.system`）。
+> - **Code Mode：** 使用 `codemode.prompt`、`codemode.full_prompt` 和 `codemode.instructions` 自定义常规提示词、完整模式提示词和执行指令。启用 `full_codemode` 不会隐藏 `glob`、`grep` 或 `webfetch`；权限允许时仍可直接使用这些工具。
+> - **运行时：** 自动接受也适用于子代理会话，Node 可通过 sucrase 加载 TypeScript 插件，且此 fork 包含 Bun 运行时修复。
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

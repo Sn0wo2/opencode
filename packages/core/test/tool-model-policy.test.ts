@@ -43,17 +43,17 @@ const makeModel = (
   package: Provider.aisdk("@ai-sdk/openai"),
 })
 
-const policy = (model: Model.Info | undefined, websearch = true, fullCodeMode = true) => {
-  const result = modelTools({ model, websearch, fullCodeMode })
+const policy = (model: Model.Info | undefined, websearch = true) => {
+  const result = modelTools({ model, websearch })
   return { direct: [...result.direct].sort(), hidden: [...result.hidden].sort() }
 }
 
 describe("modelTools", () => {
-  test("gives GPT-5+ patch and leaves file tools, shell, and websearch in Code Mode when fullCodeMode is on", () => {
+  test("gives GPT-5+ patch", () => {
     for (const model of [makeModel("openai", "gpt-5"), makeModel("azure", "dep", { modelID: Model.ID.make("gpt-6") })])
       expect(policy(model)).toEqual({
         direct: [],
-        hidden: ["edit", "glob", "grep", "webfetch", "write"],
+        hidden: ["edit", "write"],
       })
   })
 
@@ -65,11 +65,11 @@ describe("modelTools", () => {
     ])
       expect(policy(model)).toEqual({
         direct: [],
-        hidden: ["glob", "grep", "patch", "webfetch"],
+        hidden: ["patch"],
       })
   })
 
-  test("leaves built-ins in Code Mode for all models when fullCodeMode is on", () => {
+  test("leaves built-ins unhidden for other models", () => {
     for (const model of [
       makeModel("anthropic", "custom-sonnet"),
       makeModel("claude-agent", "opus"),
@@ -79,26 +79,25 @@ describe("modelTools", () => {
     ])
       expect(policy(model)).toEqual({
         direct: [],
-        hidden: ["glob", "grep", "patch", "webfetch"],
+        hidden: ["patch"],
       })
   })
 
-  test("applies patch and websearch rules when fullCodeMode is off", () => {
-    expect(policy(makeModel("openai", "gpt-5"), true, false)).toEqual({ direct: [], hidden: ["edit", "write"] })
-    expect(policy(makeModel("claude-agent", "opus"), false, false)).toEqual({
+  test("applies patch and websearch rules together", () => {
+    expect(policy(makeModel("claude-agent", "opus"), false)).toEqual({
       direct: [],
       hidden: ["patch", "websearch"],
     })
   })
 
-  test("handles absent models when fullCodeMode is on, hiding websearch when unavailable", () => {
-    expect(policy(undefined, true, true)).toEqual({
+  test("handles absent models, hiding websearch when unavailable", () => {
+    expect(policy(undefined)).toEqual({
       direct: [],
-      hidden: ["glob", "grep", "webfetch"],
+      hidden: [],
     })
-    expect(policy(undefined, false, true)).toEqual({
+    expect(policy(undefined, false)).toEqual({
       direct: [],
-      hidden: ["glob", "grep", "webfetch", "websearch"],
+      hidden: ["websearch"],
     })
   })
 })
@@ -255,7 +254,7 @@ describe("SessionContext.select model tool policy", () => {
         }
 
         const gpt = yield* select("openai", "gpt-5")
-        expect(names(gpt)).toEqual(["execute"])
+        expect(names(gpt)).toEqual(["glob", "grep", "webfetch", "execute"])
         const gptListings = codeModeListings(gpt.tools.codeModeCatalog!)
         expect(gptListings.map((entry) => entry.path)).toEqual([
           "alpha.search",
@@ -283,15 +282,20 @@ describe("SessionContext.select model tool policy", () => {
         for (const name of ["glob", "grep", "webfetch"]) expect(names(deepseekDirect)).toContain(name)
 
         const claude = yield* select("anthropic", "claude-sonnet-4-5")
-        expect(names(claude)).toEqual(["execute"])
+        expect(names(claude)).toEqual(["glob", "grep", "webfetch", "execute"])
         expect(paths(claude).join(",")).toBe("alpha.search,edit,opencode.session_move,read,shell,websearch,write")
 
         const deepseek = yield* select("deepseek", "deepseek-reasoner")
-        expect(names(deepseek)).toEqual(["execute"])
+        expect(names(deepseek)).toEqual(["glob", "grep", "webfetch", "execute"])
         expect(paths(deepseek).join(",")).toBe("alpha.search,edit,opencode.session_move,read,shell,websearch,write")
 
         yield* websearch.select(false)
         expect(paths(yield* select("openai", "gpt-5"))).not.toContain("websearch")
+
+        yield* registry.transform((editor) => {
+          for (const name of ["glob", "grep", "webfetch"]) editor.remove(name)
+        })
+        expect(names(yield* select("openai", "gpt-5"))).toEqual(["execute"])
 
         const unavailable = yield* select("openai", "gpt-5-missing")
         expect(paths(unavailable)).toContain("patch")

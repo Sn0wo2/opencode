@@ -182,10 +182,7 @@ export const GoogleAIPlanPlugin = define({
           request.headers.delete("x-goog-api-key")
           if (token) request.headers.set("authorization", `Bearer ${token}`)
           // Google attributes traffic by a plain <harness>/<semver> User-Agent, not App.useragent's longer form.
-          request.headers.set(
-            "user-agent",
-            `opencode/${/^\d+\.\d+\.\d+/.test(ctx.app.version) ? ctx.app.version : "0.0.0"}`,
-          )
+          request.headers.set("user-agent", `opencode/${ctx.app.version.match(/^\d+\.\d+\.\d+/)?.[0] ?? "0.0.0"}`)
           event.request = request
         }),
       { providerID },

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) দ্বারা রক্ষণাবেক্ষিত fork**: মূল প্রকল্পের `dev` শাখা অনুসরণ করে এবং JavaScript CLI npm-এ [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`) নামে প্রকাশ করে।
+> পরীক্ষামূলক নেটিভ CLI-তে সার্ভার অন্তর্ভুক্ত এবং এটি x64 ও ARM64-এ Linux, macOS ও Windows সমর্থন করে। `npm install -g @me0wo/opencode-native@latest` দিয়ে ইনস্টল করে `opencode-patcher-native` চালান। এটি `opencode-native` কমান্ড ইনস্টল করে না।
+>
+> মূল প্রকল্পের অতিরিক্ত সুবিধা:
+>
+> - **মডেল ও প্রম্পট:** BTW ও Goal-এর কনফিগারযোগ্য প্রম্পট ও মডেল (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), ডিফল্ট মডেল ভ্যারিয়েন্ট (`variant`) এবং কম্প্যাকশন সারাংশের জন্য কাস্টম প্রম্পট (`agents.compaction.system`)।
+> - **Code Mode:** `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` দিয়ে সাধারণ প্রম্পট, পূর্ণ মোডের প্রম্পট ও চালানোর নির্দেশনা কাস্টমাইজ করুন। `full_codemode` চালু করলে `glob`, `grep`, `webfetch` লুকানো হয় না; অনুমতি থাকলে এগুলো সরাসরি টুল হিসেবে ব্যবহার করা যায়।
+> - **রানটাইম:** স্বয়ংক্রিয় গ্রহণ সাব-এজেন্ট সেশনেও প্রযোজ্য, Node sucrase দিয়ে TypeScript প্লাগইন লোড করতে পারে এবং ফর্কটিতে Bun রানটাইমের সংশোধন রয়েছে।
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork από τον [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: ακολουθεί τον κλάδο `dev` του αρχικού έργου και δημοσιεύει το JavaScript CLI στο npm ως [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> Το πειραματικό εγγενές CLI περιλαμβάνει τον διακομιστή και υποστηρίζει Linux, macOS και Windows σε x64 και ARM64. Εγκαταστήστε το με `npm install -g @me0wo/opencode-native@latest` και εκτελέστε `opencode-patcher-native`. Η εγκατάσταση δεν προσθέτει την εντολή `opencode-native`.
+>
+> Προσθήκες σε σχέση με το αρχικό έργο:
+>
+> - **Μοντέλα και προτροπές:** ρυθμιζόμενες προτροπές και μοντέλα για BTW και Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), προεπιλεγμένη παραλλαγή μοντέλου (`variant`) και προσαρμοσμένη προτροπή για τη σύνοψη συμπύκνωσης (`agents.compaction.system`).
+> - **Code Mode:** προσαρμόστε την κανονική προτροπή, την προτροπή πλήρους λειτουργίας και τις οδηγίες εκτέλεσης με `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Η ενεργοποίηση του `full_codemode` δεν αποκρύπτει τα `glob`, `grep`, `webfetch`· παραμένουν διαθέσιμα για άμεση χρήση όπου επιτρέπεται.
+> - **Περιβάλλον εκτέλεσης:** η αυτόματη αποδοχή καλύπτει και τις συνεδρίες υποπρακτόρων, το Node μπορεί να φορτώνει πρόσθετα TypeScript μέσω sucrase και το fork περιλαμβάνει διορθώσεις για το περιβάλλον εκτέλεσης του Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

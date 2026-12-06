@@ -231,7 +231,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       outfile: path.join(outdir, name, "bin", binary),
       execArgv: [
         "--smol",
-        `--user-agent=opencode/${Script.channel}/${Script.version}/cli`,
+        `--user-agent=${process.env.OPENCODE_BUILD_USER_AGENT ?? `opencode/${Script.channel}/${Script.version}/cli`}`,
         "--use-system-ca",
         "--no-warnings",
         "--",
@@ -240,6 +240,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     },
     define: {
       OPENCODE_VERSION: `'${Script.version}'`,
+      OPENCODE_BUILD_USER_AGENT: JSON.stringify(process.env.OPENCODE_BUILD_USER_AGENT) ?? "undefined",
       OPENCODE_CLI_NAME: "'opencode'",
       OPENCODE_CHANNEL: `'${Script.channel}'`,
       OPENCODE_ARTIFACT: `'cli'`,

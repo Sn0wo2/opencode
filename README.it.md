@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork mantenuto da [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: segue il ramo `dev` del progetto originale e pubblica la CLI JavaScript su npm come [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> La CLI nativa sperimentale include il server e supporta Linux, macOS e Windows su x64 e ARM64. Installala con `npm install -g @me0wo/opencode-native@latest`, quindi esegui `opencode-patcher-native`. L’installazione non aggiunge il comando `opencode-native`.
+>
+> Funzionalità aggiuntive rispetto al progetto originale:
+>
+> - **Modelli e prompt:** prompt e modelli configurabili per BTW e Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), una variante predefinita del modello (`variant`) e un prompt personalizzato per il riepilogo di compattazione (`agents.compaction.system`).
+> - **Code Mode:** personalizza il prompt normale, il prompt della modalità completa e le istruzioni di esecuzione con `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Attivare `full_codemode` non nasconde `glob`, `grep`, `webfetch`; questi strumenti restano utilizzabili direttamente quando le autorizzazioni lo consentono.
+> - **Runtime:** l’accettazione automatica vale anche per le sessioni dei subagenti, Node può caricare plugin TypeScript tramite sucrase e il fork include correzioni per il runtime di Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

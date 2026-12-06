@@ -140,7 +140,7 @@ export function createComposerControls(input: { model?: ModelSelection; sessionI
 }
 
 export function createComposerModelSelection(input: {
-  agent: () => { name: string; model?: ModelKey; variant?: string } | undefined
+  agent: () => { name: string; model?: ModelKey; variant?: string; variantOverride?: string } | undefined
 }) {
   const sdk = useWorkspaceLocation()
   const models = useModels()
@@ -311,9 +311,12 @@ export function createComposerModelSelection(input: {
         const key = { providerID: model.provider.id, modelID: model.id }
         const target = { ...key, baseModelID: models.standard(key).modelID, variants: model.variants }
         const global = configuredModel()
+        const agent = input.agent()
 
         return (
-          getConfiguredAgentVariant({ agent: input.agent(), model: target }) ??
+          agent?.variantOverride ??
+          getConfiguredAgentVariant({ agent, model: target }) ??
+          configuredModel.variant() ??
           getConfiguredAgentVariant({ agent: { model: global, variant: global?.variant }, model: target })
         )
       },

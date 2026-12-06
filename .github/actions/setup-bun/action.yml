@@ -9,6 +9,10 @@ inputs:
     description: "Additional flags to pass to 'bun install'"
     required: false
     default: ""
+  no-cache:
+    description: "Bypass the Bun binary cache"
+    required: false
+    default: "false"
 runs:
   using: "composite"
   steps:
@@ -41,6 +45,7 @@ runs:
         bun-version: ${{ !steps.bun-url.outputs.url && inputs.bun-version || '' }}
         bun-version-file: ${{ !steps.bun-url.outputs.url && !inputs.bun-version && 'package.json' || '' }}
         bun-download-url: ${{ steps.bun-url.outputs.url }}
+        no-cache: ${{ inputs.no-cache }}
 
     - name: Get cache directory
       id: cache

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork von [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: folgt dem Upstream-Branch `dev` und veröffentlicht die JavaScript-CLI als [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`) auf npm.
+> Die experimentelle native CLI enthält den Server und unterstützt Linux, macOS und Windows auf x64 und ARM64. Installiere sie mit `npm install -g @me0wo/opencode-native@latest` und führe anschließend `opencode-patcher-native` aus. Die Installation stellt keinen Befehl namens `opencode-native` bereit.
+>
+> Zusätzlich zum Upstream:
+>
+> - **Modelle und Prompts:** konfigurierbare Prompts und Modelle für BTW und Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), eine Standardmodellvariante (`variant`) und ein benutzerdefinierter Prompt für die Komprimierungszusammenfassung (`agents.compaction.system`).
+> - **Code Mode:** Mit `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` lassen sich der normale Prompt, der Prompt für den Vollmodus und die Ausführungsanweisungen anpassen. Die Aktivierung von `full_codemode` blendet `glob`, `grep`, `webfetch` nicht aus; mit entsprechender Berechtigung bleiben sie direkt nutzbar.
+> - **Laufzeit:** Die automatische Annahme gilt auch für Subagenten-Sitzungen, Node kann TypeScript-Plug-ins über sucrase laden und der Fork enthält Korrekturen für die Bun-Laufzeit.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

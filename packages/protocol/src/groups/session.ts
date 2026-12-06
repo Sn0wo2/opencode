@@ -39,6 +39,7 @@ import { Location } from "@opencode/schema/location"
 import { SessionEvent } from "@opencode/schema/session-event"
 import { EventLog } from "@opencode/schema/event-log"
 import { FileDiff } from "@opencode/schema/file-diff"
+import { Fork } from "../fork.js"
 import { Form } from "@opencode/schema/form"
 import { PublicSessionMessage } from "./message.js"
 
@@ -204,6 +205,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           title: Schema.String.pipe(Schema.optional),
           agent: Agent.ID.pipe(Schema.optional),
           model: Model.Ref.pipe(Schema.optional),
+          experimental: Schema.Struct({ variant: Schema.String.pipe(Schema.optional) }).pipe(Schema.optional),
           location: Location.PublicRef.pipe(Schema.optional).annotate({
             description: "Defaults to the server's working directory. Ignored when parentID is set.",
           }),
@@ -216,7 +218,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           }),
         }),
         success: Schema.Struct({ data: PublicSessionInfo }),
-        error: SessionNotFoundError,
+        error: [SessionNotFoundError, InvalidRequestError, LocationNotFoundError],
       }).annotateMerge(
         OpenApi.annotations({
           identifier: "session.create",
@@ -757,12 +759,17 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
     .add(
       HttpApiEndpoint.post("session.generate", "/api/session/:sessionID/generate", {
         params: { sessionID: Session.ID },
-        payload: Schema.Struct({ prompt: Schema.String }),
+        payload: Schema.Struct({ prompt: Schema.String, ...Fork.generateInput }),
         success: Schema.Struct({
           // Same `tokens` and `cost` an assistant message reports for a step.
-          data: Schema.Struct({ text: Schema.String, tokens: TokenUsage.Info, cost: Money.USD }),
+          data: Schema.Struct({
+            text: Schema.String,
+            tokens: TokenUsage.Info,
+            cost: Money.USD,
+            ...Fork.generateOutput,
+          }),
         }).annotate({ identifier: "SessionGenerateResponse" }),
-        error: [SessionNotFoundError, ServiceUnavailableError],
+        error: [SessionNotFoundError, InvalidRequestError, ServiceUnavailableError],
       })
         .middleware(sessionLocationMiddleware)
         .annotateMerge(

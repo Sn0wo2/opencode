@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **由 [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) 維護的 fork**： 跟隨上游 `dev`，並將 JavaScript CLI 以 [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode)（`opencode-patcher`）發佈至 npm。
+> 實驗性的原生 CLI 內含伺服器，支援 Linux、macOS 和 Windows 的 x64 與 ARM64 架構。使用 `npm install -g @me0wo/opencode-native@latest` 安裝，再執行 `opencode-patcher-native`。它不會安裝 `opencode-native` 指令。
+>
+> 相較於上游新增：
+>
+> - **模型與提示詞：** 可設定 BTW 和 Goal 的提示詞與模型（`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`）、預設模型變體（`variant`），以及自訂壓縮摘要提示詞（`agents.compaction.system`）。
+> - **Code Mode：** 使用 `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` 自訂一般提示詞、完整模式提示詞與執行指示。啟用 `full_codemode` 不會隱藏 `glob`, `grep`, `webfetch`；權限允許時仍可直接使用這些工具。
+> - **執行階段：** 自動接受也適用於子代理工作階段，Node 可透過 sucrase 載入 TypeScript 外掛，且此 fork 包含 Bun 執行階段修正。
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Форк от [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: следует за веткой `dev` исходного проекта и публикует JavaScript CLI в npm под именем [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> Экспериментальный нативный CLI включает сервер и поддерживает Linux, macOS и Windows на x64 и ARM64. Установите его командой `npm install -g @me0wo/opencode-native@latest`, затем запустите `opencode-patcher-native`. Команда `opencode-native` не устанавливается.
+>
+> Дополнения к исходному проекту:
+>
+> - **Модели и промпты:** настраиваемые промпты и модели для BTW и Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), вариант модели по умолчанию (`variant`) и пользовательский промпт для сводки при сжатии контекста (`agents.compaction.system`).
+> - **Code Mode:** настройте обычный промпт, промпт полного режима и инструкции выполнения с помощью `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Включение `full_codemode` не скрывает `glob`, `grep`, `webfetch`; ими по-прежнему можно пользоваться напрямую при наличии разрешений.
+> - **Среда выполнения:** автопринятие распространяется и на сессии субагентов, Node может загружать плагины TypeScript через sucrase, а форк включает исправления для среды выполнения Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

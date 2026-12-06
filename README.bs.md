@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork koji održava [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: prati granu `dev` izvornog projekta i objavljuje JavaScript CLI na npm-u kao [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> Eksperimentalni nativni CLI uključuje server i podržava Linux, macOS i Windows na arhitekturama x64 i ARM64. Instalirajte ga pomoću `npm install -g @me0wo/opencode-native@latest`, a zatim pokrenite `opencode-patcher-native`. Instalacija ne dodaje naredbu `opencode-native`.
+>
+> Dodaci u odnosu na izvorni projekt:
+>
+> - **Modeli i promptovi:** podesivi promptovi i modeli za BTW i Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), zadana varijanta modela (`variant`) i prilagođeni prompt za sažetak kompakcije (`agents.compaction.system`).
+> - **Code Mode:** prilagodite obični prompt, prompt za puni način rada i upute za izvršavanje pomoću `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Uključivanje opcije `full_codemode` ne skriva `glob`, `grep`, `webfetch`; ostaju dostupni kao direktni alati kada je to dozvoljeno.
+> - **Izvršno okruženje:** automatsko prihvatanje obuhvata i sesije podagenata, Node može učitavati TypeScript dodatke putem sucrasea, a fork uključuje ispravke za izvršno okruženje Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

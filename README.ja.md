@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) によるフォーク**： upstream の `dev` ブランチに追従し、JavaScript CLI を [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode)（`opencode-patcher`）として npm に公開します。
+> 実験的なネイティブ CLI にはサーバーが同梱されており、Linux、macOS、Windows の x64 と ARM64 に対応しています。`npm install -g @me0wo/opencode-native@latest` でインストールし、`opencode-patcher-native` を実行してください。`opencode-native` コマンドはインストールされません。
+>
+> upstream にない追加機能：
+>
+> - **モデルとプロンプト：** BTW と Goal のプロンプトとモデル（`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`）、デフォルトのモデルバリアント（`variant`）、コンパクションの要約用プロンプト（`agents.compaction.system`）を設定できます。
+> - **Code Mode：** `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` で通常のプロンプト、フルモードのプロンプト、実行指示をカスタマイズできます。`full_codemode` を有効にしても `glob`, `grep`, `webfetch` は非表示にならず、権限があれば直接ツールとして使えます。
+> - **ランタイム：** サブエージェントのセッションにも自動承認が適用されます。Node では sucrase 経由で TypeScript プラグインを読み込めます。また、Bun ランタイムの修正も含まれています。
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

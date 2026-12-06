@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork من [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: يتتبع فرع `dev` في المشروع الأصلي وينشر واجهة سطر الأوامر المكتوبة بـ JavaScript على npm باسم [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> تتضمن واجهة سطر الأوامر الأصلية التجريبية الخادم، وتدعم Linux وmacOS وWindows بمعماريتَي x64 وARM64. ثبّتها باستخدام `npm install -g @me0wo/opencode-native@latest`، ثم شغّل `opencode-patcher-native`. لا يثبّت ذلك الأمر `opencode-native`.
+>
+> إضافات إلى المشروع الأصلي:
+>
+> - **النماذج والمطالبات:** يمكن ضبط مطالبات BTW وGoal ونماذجهما (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`)، وتعيين متغير افتراضي للنموذج (`variant`)، وتخصيص مطالبة ملخص الضغط (`agents.compaction.system`).
+> - **Code Mode:** خصّص المطالبة العادية ومطالبة الوضع الكامل وتعليمات التنفيذ باستخدام `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. لا يؤدي تفعيل `full_codemode` إلى إخفاء `glob`, `grep`, `webfetch`؛ تظل متاحة كأدوات مباشرة عند السماح بذلك.
+> - **وقت التشغيل:** يشمل القبول التلقائي أيضًا جلسات الوكلاء الفرعيين، ويمكن لـ Node تحميل إضافات TypeScript عبر sucrase، ويتضمن هذا الفرع إصلاحات لوقت تشغيل Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

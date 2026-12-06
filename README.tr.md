@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) tarafından sürdürülen fork**: kaynak projenin `dev` dalını takip eder ve JavaScript CLI'yi npm'de [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`) adıyla yayımlar.
+> Deneysel yerel CLI, sunucuyu da içerir ve x64 ile ARM64 mimarilerinde Linux, macOS ve Windows'u destekler. `npm install -g @me0wo/opencode-native@latest` ile kurun, ardından `opencode-patcher-native` komutunu çalıştırın. Kurulum `opencode-native` komutunu eklemez.
+>
+> Kaynak projeye ek olarak:
+>
+> - **Modeller ve istemler:** BTW ve Goal için yapılandırılabilir istemler ve modeller (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), varsayılan bir model varyantı (`variant`) ve özelleştirilebilir sıkıştırma özeti istemi (`agents.compaction.system`).
+> - **Code Mode:** normal istemi, tam mod istemini ve yürütme talimatlarını `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` ile özelleştirin. `full_codemode` etkinleştirildiğinde `glob`, `grep`, `webfetch` gizlenmez; izin verildiğinde doğrudan araç olarak kullanılabilirler.
+> - **Çalışma zamanı:** otomatik kabul, alt ajan oturumlarını da kapsar. Node, TypeScript eklentilerini sucrase aracılığıyla yükleyebilir ve fork, Bun çalışma zamanı düzeltmeleri içerir.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

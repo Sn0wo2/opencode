@@ -3,6 +3,8 @@ export * as App from "./app.js"
 import { Context, Layer } from "effect"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 
+declare const OPENCODE_BUILD_USER_AGENT: string | undefined
+
 export interface Info {
   readonly name: string
   readonly version: string
@@ -20,7 +22,9 @@ export function make(input: Partial<Info> = {}): Info {
 }
 
 export function useragent(app: Info) {
-  return `opencode/${app.channel}/${app.version}/${app.name}`
+  return typeof OPENCODE_BUILD_USER_AGENT === "string"
+    ? OPENCODE_BUILD_USER_AGENT
+    : `opencode/${app.channel}/${app.version}/${app.name}`
 }
 
 export const layer = (input?: Partial<Info>) => Layer.succeed(Service, make(input))

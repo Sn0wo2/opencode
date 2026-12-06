@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork do [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) duy trì**: theo sát nhánh `dev` của dự án gốc và phát hành CLI JavaScript trên npm với tên [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> CLI native thử nghiệm tích hợp máy chủ và hỗ trợ Linux, macOS và Windows trên x64 và ARM64. Cài đặt bằng `npm install -g @me0wo/opencode-native@latest`, sau đó chạy `opencode-patcher-native`. Bản cài đặt không thêm lệnh `opencode-native`.
+>
+> Các điểm bổ sung so với dự án gốc:
+>
+> - **Mô hình và prompt:** có thể cấu hình prompt và mô hình cho BTW và Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), chọn biến thể mô hình mặc định (`variant`) và tùy chỉnh prompt tóm tắt khi nén ngữ cảnh (`agents.compaction.system`).
+> - **Code Mode:** tùy chỉnh prompt thông thường, prompt chế độ đầy đủ và hướng dẫn thực thi bằng `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Bật `full_codemode` không làm ẩn `glob`, `grep`, `webfetch`; vẫn có thể dùng trực tiếp các công cụ này khi được cấp quyền.
+> - **Môi trường thực thi:** tính năng tự động chấp nhận cũng áp dụng cho phiên của tác nhân phụ, Node có thể tải plugin TypeScript qua sucrase và bản fork có các bản sửa lỗi cho môi trường thực thi Bun.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

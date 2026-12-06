@@ -20,7 +20,7 @@ export type SessionTargetPreparation = (input: {
   model: ModelRef | undefined
   agent: string | undefined
   signal?: AbortSignal
-}) => Promise<{ model: ModelRef | undefined; agent: string | undefined }>
+}) => Promise<{ model: ModelRef | undefined; agent: string | undefined; variant?: string }>
 
 export class SessionTargetMutationError extends Error {
   override readonly name = "SessionTargetMutationError"
@@ -67,6 +67,7 @@ export async function resolveSessionTarget(input: {
           id: input.session,
           agent: prepared.agent,
           model: prepared.model,
+          experimental: prepared.variant === undefined ? undefined : { variant: prepared.variant },
           location: { directory: location.directory },
         },
         ...requestOptions(input.signal),
@@ -83,7 +84,7 @@ export async function resolveSessionTarget(input: {
   return {
     session,
     location,
-    model: prepared.model,
+    model: selected === undefined && prepared.variant !== undefined ? session.model : prepared.model,
     agent: prepared.agent ?? session.agent,
     resume: selected !== undefined,
   }

@@ -196,7 +196,10 @@ export const OpencodePlugin = define<
     const client = yield* HttpClient.HttpClient
     // Every request here goes to the Console, which reads the User-Agent to tell which OpenCode a member runs
     // and whether it evaluates the policies it is being sent.
-    const http = HttpClient.mapRequest(client, HttpClientRequest.setHeader("User-Agent", App.useragent(ctx.app)))
+    const http = HttpClient.mapRequest(
+      client,
+      HttpClientRequest.setHeader("User-Agent", App.useragent(ctx.app)),
+    )
     const config = yield* Config.Service
     const flags = yield* Flag.Service
     const discovery = yield* InstructionDiscovery.Service

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork vedlikeholdt av [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: følger `dev`-grenen til det opprinnelige prosjektet og publiserer JavaScript-CLI-en på npm som [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`).
+> Den eksperimentelle native CLI-en inkluderer serveren og støtter Linux, macOS og Windows på x64 og ARM64. Installer med `npm install -g @me0wo/opencode-native@latest`, og kjør deretter `opencode-patcher-native`. Installasjonen legger ikke til noen `opencode-native`-kommando.
+>
+> I tillegg til det opprinnelige prosjektet:
+>
+> - **Modeller og ledetekster:** konfigurerbare ledetekster og modeller for BTW og Goal (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), en standard modellvariant (`variant`) og en egendefinert ledetekst for komprimeringssammendraget (`agents.compaction.system`).
+> - **Code Mode:** tilpass den vanlige ledeteksten, ledeteksten for full modus og kjøreinstruksjonene med `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`. Aktivering av `full_codemode` skjuler ikke `glob`, `grep`, `webfetch`; de kan fortsatt brukes direkte når de er tillatt.
+> - **Kjøremiljø:** automatisk godkjenning gjelder også underagentøkter, Node kan laste TypeScript-programtillegg via sucrase, og forken inkluderer rettelser for Bun-kjøremiljøet.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

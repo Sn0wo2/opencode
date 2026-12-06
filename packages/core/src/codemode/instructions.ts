@@ -1,6 +1,6 @@
 export * as CodeModeInstructions from "./instructions.js"
 
-import { toolExpression } from "@opencode/codemode"
+import { searchSignature, toolExpression } from "@opencode/codemode"
 import { Effect, Schema } from "effect"
 import { Instructions } from "../instructions/index.js"
 import { CodeModeCatalog } from "./catalog.js"
@@ -8,17 +8,21 @@ import { CodeModeCatalog } from "./catalog.js"
 const empty =
   "No Code Mode tools are currently available. Later Code Mode catalog updates may add or remove tools. Do not call `execute` unless there is at least one available Code Mode tool."
 
-export function render(catalog: CodeModeCatalog.Catalog) {
+export function render(catalog: CodeModeCatalog.Catalog, template?: string, search = "") {
   if (catalog.blocks.length === 0) return empty
   const text = (blocks: ReadonlyArray<CodeModeCatalog.Block>) => blocks.map((block) => block.text).join("\n")
-  return [
-    catalog.header,
+  const tools = [
     ...section("## Tools\n", text(catalog.blocks.filter(standalone))),
     ...section(
       "## Namespaces\n\nA namespace is not a tool. Call `search({ namespace })` to find its tools.",
       text(catalog.blocks.filter((block) => !standalone(block))),
     ),
   ].join("\n\n")
+  if (template === undefined) return `${catalog.header}\n\n${tools}`
+  return (template.includes("${tools}") ? template : `${template}\n\n\${tools}`).replace(
+    /\$\{(default|search|tools)\}/g,
+    (_, key) => (key === "default" ? catalog.header : key === "search" ? search : tools),
+  )
 }
 
 const standalone = (block: CodeModeCatalog.Block) =>
@@ -29,9 +33,14 @@ const standalone = (block: CodeModeCatalog.Block) =>
 
 // Changed and new blocks are sent as they are and removed ones by name, so the model ends up with exactly the blocks
 // a fresh catalog shows. A changed header or an empty side restates the whole catalog instead.
-export function update(previous: CodeModeCatalog.Catalog, current: CodeModeCatalog.Catalog) {
+export function update(
+  previous: CodeModeCatalog.Catalog,
+  current: CodeModeCatalog.Catalog,
+  template?: string,
+  search = "",
+) {
   if (previous.blocks.length === 0 && current.blocks.length === 0) return undefined
-  const replacement = `Code Mode catalog updated. This catalog replaces the previous one:\n\n${render(current)}`
+  const replacement = `Code Mode catalog updated. This catalog replaces the previous one:\n\n${render(current, template, search)}`
   if (previous.blocks.length === 0 || current.blocks.length === 0 || previous.header !== current.header)
     return replacement
   const before = new Map(previous.blocks.map((block) => [CodeModeCatalog.key(block), block.text]))
@@ -118,15 +127,22 @@ const section = (title: string, body: string, separator = "\n", end = "") =>
 const key = Instructions.Key.make("core/codemode")
 const codec = Schema.toCodecJson(CodeModeCatalog.Catalog)
 
-export const make = (inventory?: CodeModeCatalog.Inventory): Instructions.List =>
-  Instructions.make({
+export const make = (inventory?: CodeModeCatalog.Inventory, template?: string): Instructions.List => {
+  const needsSearch = (entry: CodeModeCatalog.Tool | CodeModeCatalog.Namespace): boolean =>
+    entry.type === "tool" ? !entry.pinned : entry.tools.some(needsSearch)
+  const search =
+    template !== undefined && inventory?.tools.some(needsSearch)
+      ? `Call \`search(...)\` before using a tool whose signature isn't listed. Use the exact \`path\` and \`signature\` it returns.\n\n- ${searchSignature}`
+      : ""
+  return Instructions.make({
     key,
     codec,
     read: Effect.succeed(inventory === undefined ? Instructions.removed : CodeModeCatalog.build(inventory)),
     render: {
-      initial: render,
-      changed: update,
+      initial: (current) => render(current, template, search),
+      changed: (previous, current) => update(previous, current, template, search),
       removed: () =>
         "The `execute` tool is no longer available. Permitted tools are now available as direct tool calls.",
     },
   })
+}

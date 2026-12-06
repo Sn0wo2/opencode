@@ -27,6 +27,8 @@ import { HttpClient } from "effect/http"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { App } from "./app.js"
 import { AIHttpClient, aiClient, aiHttpClient } from "./effect/app-node-platform.js"
+import { Config } from "./config.js"
+import { ConfigVariant } from "./config/variant.js"
 import { Integration } from "./integration.js"
 import { ModelResolver } from "./model-resolver.js"
 import { Model } from "./model.js"
@@ -35,6 +37,7 @@ import { ModelRetry } from "./model-retry.js"
 export interface TextInput {
   readonly prompt: string
   readonly model?: Model.Ref
+  readonly variant?: string
 }
 
 export interface VideoInput {
@@ -164,11 +167,18 @@ export const layer = Layer.effect(
     const resolver = yield* ModelResolver.Service
     const models = yield* Model.Service
     const http = yield* AIHttpClient
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(Config.Service))
 
     const runText = Effect.fn("Generate.text")(function* (input: TextInput) {
-      const resolved = yield* resolver
-        .resolve(input.model)
-        .pipe(Effect.mapError((error) => resolutionError(input.model, "chat", error)))
+      const variant = input.variant === undefined ? undefined : Model.VariantID.make(input.variant)
+      const fallback = input.model === undefined ? yield* resolver.fallback() : undefined
+      const resolved = yield* (
+        input.model
+          ? resolver.resolve(variant === undefined ? input.model : { ...input.model, variant })
+          : fallback
+            ? resolver.resolveModel(fallback, variant ?? (yield* ConfigVariant.fallback(config, fallback)))
+            : Effect.succeed(undefined)
+      ).pipe(Effect.mapError((error) => resolutionError(input.model, "chat", error, input.variant)))
       if (!resolved && input.model) return yield* missing(input.model, "chat")
       if (!resolved)
         return yield* new UnavailableError({ message: "No model specified and no supported model is available" })
@@ -423,8 +433,10 @@ function plainJson(value: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value))
 }
 
-function resolutionError(ref: Model.Ref | undefined, type: Model.Type, error: ModelResolver.Error) {
+function resolutionError(ref: Model.Ref | undefined, type: Model.Type, error: ModelResolver.Error, variant?: string) {
   if (error._tag === "Integration.Authorization") return error
+  if (error._tag === "SessionRunnerModel.VariantUnavailableError" && variant !== undefined)
+    return new InvalidRequestError({ message: error.message, field: "variant" })
   if (!ref) return new UnavailableError({ message: error.message, service: error.providerID })
   switch (error._tag) {
     case "SessionRunnerModel.VariantUnavailableError":
@@ -489,5 +501,5 @@ function providerError(ref: Model.Ref, error: AIError) {
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [App.node, ModelResolver.node, Model.node, aiClient, aiHttpClient],
+  deps: [App.node, ModelResolver.node, Model.node, Config.node, aiClient, aiHttpClient],
 })

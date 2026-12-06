@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="สถานะการสร้าง" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Fork ดูแลโดย [𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2)**: ติดตามสาขา `dev` ของโปรเจกต์ต้นทางและเผยแพร่ JavaScript CLI บน npm ในชื่อ [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode) (`opencode-patcher`)
+> Native CLI รุ่นทดลองมาพร้อมเซิร์ฟเวอร์และรองรับ Linux, macOS และ Windows บน x64 และ ARM64 ติดตั้งด้วย `npm install -g @me0wo/opencode-native@latest` แล้วเรียกใช้ `opencode-patcher-native` การติดตั้งจะไม่เพิ่มคำสั่ง `opencode-native`
+>
+> สิ่งที่เพิ่มจากโปรเจกต์ต้นทาง:
+>
+> - **โมเดลและพรอมต์:** กำหนดพรอมต์และโมเดลของ BTW และ Goal ได้ (`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`) รวมถึงตัวแปรโมเดลเริ่มต้น (`variant`) และพรอมต์สำหรับสรุปเมื่อย่อบริบท (`agents.compaction.system`)
+> - **Code Mode:** ปรับแต่งพรอมต์ปกติ พรอมต์โหมดเต็ม และคำสั่งสำหรับการดำเนินงานได้ด้วย `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions` การเปิด `full_codemode` จะไม่ซ่อน `glob`, `grep`, `webfetch` จึงยังเรียกใช้เครื่องมือเหล่านี้โดยตรงได้เมื่อได้รับอนุญาต
+> - **รันไทม์:** การยอมรับอัตโนมัติครอบคลุมเซสชันของเอเจนต์ย่อยด้วย Node โหลดปลั๊กอิน TypeScript ผ่าน sucrase ได้ และ fork นี้มีการแก้ไขรันไทม์ของ Bun
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

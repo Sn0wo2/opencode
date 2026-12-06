@@ -138,7 +138,7 @@ describe.concurrent("mini command", () => {
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toContain("--server string")
     expect(result.stdout).not.toContain("--interactive")
-    expect(result.stdout).not.toContain("--variant")
+    expect(result.stdout).toContain("--variant")
     expect(result.stdout).not.toContain("--attach")
     expect(result.stdout).not.toContain("--command")
   })

@@ -17,6 +17,7 @@ import { Generate } from "../../generate.js"
 import { Job } from "../../job.js"
 import { Mime } from "../../mime.js"
 import { Model } from "../../model.js"
+import { ModelResolver } from "../../model-resolver.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { BackgroundResult } from "../../session/background-result.js"
@@ -65,6 +66,9 @@ export const Input = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({
     description:
       'NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look it up with the models tool using type: "image", filtering to your own provider first.',
+  }),
+  variant: Schema.optionalKey(Model.VariantID).annotate({
+    description: "Variant of the selected or inherited image model. Only set this when the user asks for a variant.",
   }),
   path: Schema.optionalKey(Schema.String).annotate({
     description:
@@ -270,7 +274,12 @@ export const Plugin = {
             Effect.gen(function* () {
               const resolved = yield* resolveModel(input.model, context.sessionID, input.images !== undefined)
               const model = resolved.model
-              const variant = resolved.variant
+              const variant =
+                input.variant ?? resolved.variant ?? (input.model ? undefined : defaultVariant(yield* config.entries()))
+              if (variant !== resolved.variant)
+                yield* ModelResolver.withVariant(model, variant).pipe(
+                  Effect.mapError((error) => new ToolFailure({ message: error.message, error })),
+                )
               const ref = `${model.providerID}/${model.id}${variant ? `#${variant}` : ""}`
               const target = input.path ? yield* access.resolve({ path: input.path, kind: "file" }) : undefined
               // The extension the image is saved with follows its real format, whatever the requested path ends in.
@@ -446,7 +455,14 @@ function imageGenerate(entries: readonly Entry[]) {
 
 function configuredModel(entries: readonly Entry[]) {
   const value = imageGenerate(entries)
-  return typeof value === "object" ? value.model : undefined
+  return typeof value === "object"
+    ? value.model && { ...value.model, variant: value.model.variant ?? value.variant }
+    : undefined
+}
+
+function defaultVariant(entries: readonly Entry[]) {
+  const value = imageGenerate(entries)
+  return typeof value === "object" && value.model === undefined ? value.variant : undefined
 }
 
 function acceptsImages(model: Model.Info) {

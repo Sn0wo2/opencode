@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[𝑴𝒆𝟎𝒘𝒐](https://github.com/Sn0wo2) 가 유지하는 fork**: 업스트림 `dev` 브랜치를 따르며 JavaScript CLI를 npm에 [`@me0wo/opencode`](https://www.npmjs.com/package/@me0wo/opencode)(`opencode-patcher`)로 배포합니다.
+> 실험적 네이티브 CLI는 서버를 포함하며 x64 및 ARM64의 Linux, macOS, Windows를 지원합니다. `npm install -g @me0wo/opencode-native@latest`로 설치한 후 `opencode-patcher-native`를 실행하세요. `opencode-native` 명령은 설치되지 않습니다.
+>
+> 업스트림 대비 추가 기능:
+>
+> - **모델과 프롬프트:** BTW와 Goal의 프롬프트 및 모델(`btw.prompt`, `btw.model`, `goal.prompt`, `goal.model`), 기본 모델 변형(`variant`), 컨텍스트 압축 요약 프롬프트(`agents.compaction.system`)를 설정할 수 있습니다.
+> - **Code Mode:** `codemode.prompt`, `codemode.full_prompt`, `codemode.instructions`로 일반 프롬프트, 전체 모드 프롬프트, 실행 지침을 맞춤 설정할 수 있습니다. `full_codemode`를 활성화해도 `glob`, `grep`, `webfetch`가 숨겨지지 않으며, 권한이 있으면 직접 도구로 사용할 수 있습니다.
+> - **런타임:** 자동 수락이 하위 에이전트 세션에도 적용됩니다. Node에서 sucrase로 TypeScript 플러그인을 불러올 수 있으며, 이 포크에는 Bun 런타임 수정 사항도 포함되어 있습니다.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

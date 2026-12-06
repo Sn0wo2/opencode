@@ -538,7 +538,11 @@ impl Otlp {
         let mut request = client
             .post(self.url.clone())
             .header("content-type", "application/json")
-            .header("user-agent", format!("opencode-native/{}", crate::help::VERSION))
+            .header(
+                "user-agent",
+                option_env!("OPENCODE_BUILD_USER_AGENT")
+                    .map_or_else(|| format!("opencode-native/{}", crate::help::VERSION), str::to_owned),
+            )
             .timeout(OTLP_SHUTDOWN)
             .body(body.to_string());
         for (key, value) in &self.headers {
