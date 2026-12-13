@@ -16,6 +16,7 @@ import { Flag } from "../../flag.js"
 import { BlobStore } from "../../blob-store.js"
 import { Job } from "../../job.js"
 import { Model } from "../../model.js"
+import { ModelResolver } from "../../model-resolver.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { BackgroundResult } from "../../session/background-result.js"
@@ -78,6 +79,9 @@ export const Input = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({
     description:
       'NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look it up with the models tool using type: "video", filtering to your own provider first.',
+  }),
+  variant: Schema.optionalKey(Model.VariantID).annotate({
+    description: "Variant of the selected or inherited video model. Only set this when the user asks for a variant.",
   }),
   path: Schema.optionalKey(Schema.String).annotate({
     description:
@@ -366,7 +370,14 @@ export const Plugin = {
             Effect.gen(function* () {
               const resolved = yield* resolveModel(input.model, context.sessionID)
               const model = resolved.model
-              const variant = resolved.variant
+              const variant =
+                input.variant ??
+                resolved.variant ??
+                (input.model === undefined ? configuredVariant(yield* config.entries(), model) : undefined)
+              if (variant !== resolved.variant)
+                yield* ModelResolver.withVariant(model, variant).pipe(
+                  Effect.mapError((error) => new ToolFailure({ message: error.message, error })),
+                )
               const ref = `${model.providerID}/${model.id}${variant ? `#${variant}` : ""}`
               if (input.aspect !== undefined && !Schema.is(VideoAspectRatio)(input.aspect))
                 return yield* new ToolFailure({
@@ -544,6 +555,15 @@ function configuredDuration(entries: readonly Entry[], model: { providerID: stri
   if (typeof value !== "object" || value.model === undefined) return undefined
   if (value.model.providerID !== model.providerID || value.model.model !== model.id) return undefined
   return value.duration
+}
+
+function configuredVariant(entries: readonly Entry[], model: Model.Info) {
+  const value = videoGenerate(entries)
+  if (typeof value !== "object") return
+  if (value.model === undefined) return value.variant
+  return value.model.providerID === model.providerID && value.model.model === model.id
+    ? (value.model.variant ?? value.variant)
+    : undefined
 }
 
 function urlType(url: string) {

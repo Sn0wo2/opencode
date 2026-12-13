@@ -623,8 +623,6 @@ export type SessionMessageCompactionRunning = {
 
 export type UsageLimitsBudgetModel = { providerID: ProviderID; modelID: string; name: string; spent?: MoneyUSD }
 
-export type SessionGenerateResponse = { data: { text: string; tokens: TokenUsageInfo; cost: MoneyUSD } }
-
 export type FileSystemEntry = { path: RelativePath; type: "file" | "directory" }
 
 export type SessionRevert = {
@@ -1428,6 +1426,10 @@ export type SessionMessageCompactionCompleted = {
   summary: string
   cost?: MoneyUSD
   tokens?: TokenUsageInfo
+}
+
+export type SessionGenerateResponse = {
+  data: { text: string; tokens: TokenUsageInfo; cost: MoneyUSD; experimental?: { model: ModelRef } | null }
 }
 
 export type SessionStatsModelUsage = { model: ModelRef; steps: number; tokens: TokenUsageInfo; cost: MoneyUSD }
@@ -2993,6 +2995,7 @@ export type ConfigEntry =
         agents?: {
           [x: string]: {
             model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            variant?: string
             request?: { headers?: { [x: string]: string }; body?: { [x: string]: JsonValue } }
             system?: string
             description?: string
@@ -3084,6 +3087,7 @@ export type ConfigEntry =
             description?: string
             agent?: string
             model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+            variant?: string
             subagent?: boolean
             subtask?: boolean
           }
@@ -3201,11 +3205,15 @@ export type ConfigEntry =
           env_secrets?: boolean
           video_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string }; duration?: number }
+            | {
+                model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+                duration?: number
+                variant?: string
+              }
           part_rows?: boolean
           image_generate?:
             | boolean
-            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string } }
+            | { model?: ConfigModelShort | { providerID: string; model: string; variant?: string }; variant?: string }
           subagent_depth?: number
           location_idle_timeout?: string | false
           machine_relays?: Array<string> | false
@@ -3225,6 +3233,17 @@ export type ConfigEntry =
             resource: string
             effect: "allow" | "deny"
           }>
+        }
+        variant?: string
+        goal?: {
+          model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+          variant?: string
+          prompt?: string
+        }
+        btw?: {
+          model?: ConfigModelShort | { providerID: string; model: string; variant?: string }
+          variant?: string
+          prompt?: string
         }
       }
     }
@@ -3344,6 +3363,7 @@ export type AgentInfo = {
   id: AgentID
   name: string
   model?: ModelRef
+  variant?: string
   request: ProviderRequest
   system?: string
   instructions?: string | { selected: string; unselected: string }
@@ -4099,6 +4119,7 @@ export type SessionCreateInput = {
   readonly title?: string | null | undefined
   readonly agent?: string | null | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly experimental?: { readonly variant?: string | null } | null | undefined
   readonly location?: { readonly directory: string } | null | undefined
   readonly metadata?: { readonly [x: string]: JsonValue } | null | undefined
   readonly permissions?:
@@ -4306,6 +4327,14 @@ export type SessionGenerateInput = {
         readonly id: string
         readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
       }>
+    | undefined
+  readonly experimental?:
+    | {
+        readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly variant?: string | null
+        readonly btw?: string | null
+      }
+    | null
     | undefined
 }
 
@@ -4750,6 +4779,7 @@ export type ModelDefaultOutput = { location: LocationPublicRef; data: ModelInfo 
 export type ExperimentalGenerateTextInput = {
   readonly prompt: string
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly variant?: string | null | undefined
 }
 
 export type ExperimentalGenerateTextOutput = GenerateTextResponse["data"]

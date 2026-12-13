@@ -10,6 +10,7 @@ import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
 import { action, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
+import { OPENCODE_CLI_NAME, OPENCODE_PACKAGE_NAME } from "../version"
 
 export const methods = ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] as const
 
@@ -37,7 +38,7 @@ export class UpgradeError extends Error {
     this.title = input.title
     this.detail = input.detail
     this.command = input.command
-    this.retry = input.retry
+    this.retry = input.retry.replaceAll("opencode upgrade", `${OPENCODE_CLI_NAME} upgrade`)
   }
 }
 
@@ -159,6 +160,7 @@ const make = Effect.gen(function* () {
     if (Object.values(manifest.bin ?? {}).some((bin) => path.resolve(directory, bin) === executable))
       return manifest.name
   }).pipe(Effect.orElseSucceed(() => undefined))
+  const detectedPackage = installedPackage ?? OPENCODE_PACKAGE_NAME
   // "opencode" is Homebrew Core's formula; the others are published to anomalyco/tap.
   const installedFormula = ["opencode", "opencode-beta", "opencode-v2"].find((name) =>
     executable.includes(`${path.sep}Cellar${path.sep}${name}${path.sep}`),
@@ -255,15 +257,15 @@ const make = Effect.gen(function* () {
     if (executable === curlBinary) return "curl"
     if (installedFormula) return "brew"
     if (installedWinget) return "winget"
-    if (!installedPackage || installedOwner) return
+    if (!detectedPackage || installedOwner) return
 
     const parts = executable.toLowerCase().split(path.sep).map((part) => part.replace(/^\./, ""))
     const checks: Array<{ method: Method; command: string[] }> = [
-      { method: "npm", command: [npm, "list", "-g", "--depth=0", ...npmPrefixArgs, installedPackage] },
-      { method: "pnpm", command: ["pnpm", "list", "-g", "--depth=0", installedPackage] },
+      { method: "npm", command: [npm, "list", "-g", "--depth=0", ...npmPrefixArgs, detectedPackage] },
+      { method: "pnpm", command: ["pnpm", "list", "-g", "--depth=0", detectedPackage] },
       { method: "bun", command: ["bun", "pm", "ls", "-g"] },
       { method: "yarn", command: ["yarn", "global", "list"] },
-      { method: "vp", command: ["vp", "list", "-g", "--json", installedPackage] },
+      { method: "vp", command: ["vp", "list", "-g", "--json", detectedPackage] },
     ]
     checks.sort((a, b) => Number(parts.includes(b.method)) - Number(parts.includes(a.method)))
     const results = yield* Effect.forEach(
@@ -276,23 +278,23 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded" },
     )
     return results.find((result) => {
-      if (result.check.method !== "vp") return result.result.stdout.includes(installedPackage)
+      if (result.check.method !== "vp") return result.result.stdout.includes(detectedPackage)
       // Vite+ repeats the filter in its successful no-match message, so substring detection would be a false positive.
       return Option.exists(decodeVpPackages(result.result.stdout), (packages) =>
-        packages.some((item) => item.name === installedPackage),
+        packages.some((item) => item.name === detectedPackage),
       )
     })?.check.method
   })
 
   const removalCommand = (method: Method) => {
     if (method === "winget") return ["winget", "uninstall", ...wingetArgs]
-    if (method === "curl" || method === "brew" || !installedPackage) return undefined
+    if (method === "curl" || method === "brew" || !detectedPackage) return undefined
     const commands = {
-      npm: [npm, "uninstall", "--global", ...npmPrefixArgs, installedPackage],
-      pnpm: ["pnpm", "remove", "--global", installedPackage],
-      bun: ["bun", "remove", "--global", installedPackage],
-      yarn: ["yarn", "global", "remove", installedPackage],
-      vp: ["vp", "uninstall", "-g", installedPackage],
+      npm: [npm, "uninstall", "--global", ...npmPrefixArgs, detectedPackage],
+      pnpm: ["pnpm", "remove", "--global", detectedPackage],
+      bun: ["bun", "remove", "--global", detectedPackage],
+      yarn: ["yarn", "global", "remove", detectedPackage],
+      vp: ["vp", "uninstall", "-g", detectedPackage],
     }
     return commands[method]
   }
@@ -316,12 +318,15 @@ const make = Effect.gen(function* () {
     const distribution = method === "brew" ? "homebrew" : "npm"
     // Homebrew Core builds its formula on its own schedule, so the tap release does not describe it.
     const core = method === "brew" && installedFormula === "opencode"
+    const fork = distribution === "npm" ? OPENCODE_PACKAGE_NAME : undefined
     const response = yield* Effect.tryPromise({
       try: (signal) =>
         fetch(
-          core
-            ? "https://formulae.brew.sh/api/formula/opencode.json"
-            : `https://opencode.ai/update/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
+          fork
+            ? `https://registry.npmjs.org/${encodeURIComponent(fork)}/latest`
+            : core
+              ? "https://formulae.brew.sh/api/formula/opencode.json"
+              : `https://opencode.ai/update/api/${encodeURIComponent(channel)}/${encodeURIComponent(OPENCODE_ARTIFACT)}/${distribution}?current=${encodeURIComponent(OPENCODE_VERSION)}`,
           {
             signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
           },
@@ -358,7 +363,7 @@ const make = Effect.gen(function* () {
           ),
       })
     const version = core ? data.versions?.stable : data.version
-    const packageName = core ? "opencode" : data.metadata?.package
+    const packageName = fork ?? (core ? "opencode" : data.metadata?.package)
     if (!version || !packageName)
       return yield* Effect.fail(
         new UpgradeError({

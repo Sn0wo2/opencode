@@ -27,6 +27,7 @@ const textContract = {
   payload: Schema.Struct({
     prompt: Schema.String,
     model: Model.Ref.pipe(Schema.optional),
+    variant: Schema.String.pipe(Schema.optional),
   }),
   success: Schema.Struct({
     data: Schema.Struct({ text: Schema.String }),

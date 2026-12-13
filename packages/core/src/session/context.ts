@@ -92,7 +92,7 @@ export interface Interface {
   readonly attachmentPaths: (messages: ReadonlyArray<SessionMessage.Info>) => Effect.Effect<AttachmentPaths | undefined>
   readonly resolveModel: (
     session: SessionSchema.Info,
-    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+    request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
   ) => Effect.Effect<SessionRunnerModel.Resolved, SessionRunnerModel.Error>
   /** Selects auxiliary title capabilities without instruction or tool preflight. */
   readonly selectTitle: (session: SessionSchema.Info) => Effect.Effect<
@@ -143,7 +143,7 @@ const layer = Layer.effect(
 
     const resolveModel = (
       session: SessionSchema.Info,
-      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
+      request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID; readonly variant?: Model.VariantID },
     ) => models.resolve(session, model.available, request).pipe(Effect.map(signatures.apply))
 
     const selectTitle = Effect.fn("SessionContext.selectTitle")(function* (session: SessionSchema.Info) {
@@ -168,7 +168,7 @@ const layer = Layer.effect(
         // Without a lower variant, the primary model at its selected variant is already the fallback.
         const info = yield* model.get(primary.ref.providerID, primary.ref.id)
         const variant = info && lowerVariant(info, primary.ref.variant)
-        return variant && { info, variant }
+        return info && (variant !== undefined || agent.variant !== undefined) ? { info, variant } : undefined
       })
       const preferred =
         candidate &&
@@ -181,7 +181,7 @@ const layer = Layer.effect(
               ...(candidate.variant ? { variant: candidate.variant } : {}),
             }),
           },
-          { kind: "title", agent: agent.id },
+          { kind: "title", agent: agent.id, variant: agent.variant },
         ).pipe(Effect.orElseSucceed(() => undefined)))
       const selected = preferred ?? primary
       if (!selected) return
@@ -231,7 +231,7 @@ const layer = Layer.effect(
         agents: codeModeAgents,
         ...(full && replFlag ? { repl: true, ...(session.parentID !== undefined ? { subagent: true } : {}) } : {}),
       }
-      const available = modelTools({ model: policyModel, websearch: hasWebSearch, fullCodeMode: mode.full })
+      const available = modelTools({ model: policyModel, websearch: hasWebSearch })
       const delegate =
         !Permission.Policy.isActionDenied(policy, "subagent") &&
         (yield* SubagentDepth.reached(session, store, config)) === undefined

@@ -1,0 +1,670 @@
+name: fork-dist
+
+on:
+  schedule:
+    - cron: "23 */12 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fork-dist
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    if: github.repository == 'Sn0wo2/opencode' && github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      sha: ${{ steps.sync.outputs.sha }}
+      version: ${{ steps.sync.outputs.version }}
+      user-agent: ${{ steps.sync.outputs.user-agent }}
+      bun: ${{ steps.sync.outputs.bun }}
+      build-js: ${{ steps.sync.outputs.build-js }}
+      build-native: ${{ steps.sync.outputs.build-native }}
+    steps:
+      - name: Check sync token
+        env:
+          SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo 'Set UPSTREAM_SYNC_TOKEN with repository Contents and Workflows write permissions.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Disable workflows outside the fork whitelist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows" --paginate \
+            --jq '.workflows[] | select(.state == "active" and .path != ".github/workflows/fork-dist.yml") | [.id, .path] | @tsv' \
+            | while IFS=$'\t' read -r id path; do
+                echo "disabling $path (id $id)"
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$id/disable"
+              done
+      - uses: ./.github/actions/setup-bun
+      - id: sync
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          generated='^(bun\.lock|packages/protocol/openapi\.json|packages/client/src/(promise|effect)/generated/.*|packages/client/src/effect/api/.*|packages/core/src/plugin/skill/opencode/api/.*)$'
+          regenerate() {
+            for attempt in 1 2 3; do
+              bun install && break
+              [ "$attempt" = 3 ] && return 1
+              sleep 15
+            done
+            bun run --cwd packages/protocol generate
+            bun run --cwd packages/client generate
+            git add -A -- bun.lock packages/protocol/openapi.json packages/client/src packages/core/src/plugin/skill/opencode/api
+          }
+          previous=$(git rev-parse HEAD)
+          git fetch --no-tags https://github.com/anomalyco/opencode.git dev
+          upstream=$(git rev-parse FETCH_HEAD)
+          if ! git merge-base --is-ancestor "$upstream" HEAD; then
+            rebase=(git rebase "$upstream")
+            until "${rebase[@]}"; do
+              conflicts=$(git diff --name-only --diff-filter=U)
+              echo "$conflicts"
+              if [[ -z "$conflicts" ]] || grep -qvE "$generated" <<< "$conflicts"; then
+                git rebase --abort
+                echo "::error::Fork patches conflict with upstream $upstream; reconcile them before publishing."
+                exit 1
+              fi
+              while IFS= read -r file; do
+                { git checkout --ours -- "$file" 2>/dev/null && git add -- "$file"; } || git rm -q -- "$file"
+              done <<< "$conflicts"
+              rebase=(env GIT_EDITOR=true git rebase --continue)
+            done
+            regenerate
+            git diff --cached --quiet || git commit --amend --no-edit
+          fi
+          base=$(node -p 'require("./package.json").version.split("-")[0]')
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bun=$(node -p 'require("./package.json").packageManager.replace(/^bun@/, "")')
+          sha=$(git rev-parse HEAD)
+          version="$base-beta.$(git rev-parse --short=12 HEAD)"
+          {
+            echo "previous=$previous"
+            echo "sha=$sha"
+            echo "version=$version"
+            echo "user-agent=opencode/latest/$base/cli-node"
+            echo "bun=$bun"
+            for kind in js native; do
+              name=opencode
+              if [[ "$kind" == native ]]; then name=opencode-native; fi
+              build=true
+              if [[ $(npm view "@me0wo/$name@$version" version 2>/dev/null) == "$version" ]]; then
+                build=false
+              fi
+              echo "build-$kind=$build"
+            done
+          } >> "$GITHUB_OUTPUT"
+      - name: Typecheck fork packages
+        if: steps.sync.outputs.build-js == 'true' || steps.sync.outputs.build-native == 'true'
+        run: |
+          for package in core server tui; do
+            bun run --cwd "packages/$package" typecheck:tsc
+          done
+      - run: bun test test/session-generate.test.ts test/session-compaction.test.ts test/plugin/goal-watchdog.test.ts
+        if: steps.sync.outputs.build-js == 'true' || steps.sync.outputs.build-native == 'true'
+        working-directory: packages/core
+      - name: Push validated upstream sync
+        if: steps.sync.outputs.sha != steps.sync.outputs.previous
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          PREVIOUS: ${{ steps.sync.outputs.previous }}
+        run: |
+          gh auth setup-git
+          git push --force-with-lease="refs/heads/dev:$PREVIOUS" origin HEAD:refs/heads/dev
+
+  # Rune Web (browser) bundle, built once and embedded into both js and native products.
+  build-web:
+    needs: sync
+    if: needs.sync.outputs.build-js == 'true' || needs.sync.outputs.build-native == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - name: Install Rust toolchain
+        working-directory: packages/desktop
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop -> target
+          key: fork-web-wasm32
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
+      - name: Read wasm-bindgen version
+        id: bindgen
+        working-directory: packages/desktop
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')" >> "$GITHUB_OUTPUT"
+      - id: bindgen-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: fork-wasm-bindgen-cli-${{ steps.bindgen.outputs.version }}-linux
+      - name: Install wasm-bindgen-cli
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        working-directory: packages/desktop
+        run: cargo install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/seer/ghostty-vt
+          key: fork-ghostty-vt-wasm32-${{ hashFiles('packages/desktop/crates/terminal/build.rs', 'packages/desktop/crates/terminal/build_support.rs') }}
+      - name: Build Rune Web
+        working-directory: packages/desktop
+        shell: pwsh
+        run: scripts/web.ps1 -NoServe -Out "$env:RUNNER_TEMP/web"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-web
+          path: ${{ runner.temp }}/web
+          retention-days: 2
+          if-no-files-found: error
+          overwrite: true
+
+  # JS bundle per target. Builds cross-platform on Linux (macOS x64 excepted), publishes inline,
+  # and leaves artifact-based verification to the verify-js job for targets the build runner can't execute.
+  build-js:
+    needs: [sync, build-web]
+    if: needs.sync.outputs.build-js == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64,     runner: ubuntu-latest,  verify: inline }
+          - { target: linux-arm64,   runner: ubuntu-latest,  verify: ubuntu-24.04-arm }
+          - { target: windows-x64,   runner: ubuntu-latest,  verify: windows-latest }
+          - { target: windows-arm64, runner: ubuntu-latest,  verify: windows-11-arm }
+          - { target: darwin-arm64,  runner: ubuntu-latest,  verify: macos-26 }
+          - { target: darwin-x64,    runner: macos-15-intel, verify: inline }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      OPENCODE_TARGET: ${{ matrix.target != 'darwin-x64' && matrix.target || '' }}
+      OPENCODE_VERSION: ${{ needs.sync.outputs.version }}
+      OPENCODE_BUILD_USER_AGENT: ${{ needs.sync.outputs.user-agent }}
+      OPENCODE_CHANNEL: latest
+      OPENCODE_RELEASE_NOTES: ""
+      OPENCODE_WEB_DIR: ${{ github.workspace }}/.web
+      VERSION: ${{ needs.sync.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-web
+          path: .web
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-flags: ${{ matrix.target == 'darwin-x64' && '--os=darwin --cpu=x64' || '' }}
+      - name: Add macOS x64 native packages
+        if: matrix.target == 'darwin-x64'
+        env:
+          INSTALL_FLAGS: "--os=darwin --cpu=x64"
+        run: |
+          node -e '
+            const fs = require("fs")
+            const lock = JSON.parse(fs.readFileSync("bun.lock", "utf8").replace(/,\s*([}\]])/g, "$1"))
+            const names = ["@parcel/watcher-darwin-x64", "@ff-labs/fff-bin-darwin-x64", "@yuuang/ffi-rs-darwin-x64"]
+            const specs = names.map((n) => `${n}@${lock.packages[n][0].split("@").at(-1)}`)
+            const flags = (process.env.INSTALL_FLAGS || "").split(" ").filter(Boolean)
+            const result = require("child_process").spawnSync("bun", ["add", "--dev", "--exact", ...flags, ...specs], { cwd: "packages/cli", stdio: "inherit" })
+            process.exit(result.status ?? 1)
+          '
+      - name: Build JS bundle
+        working-directory: packages/cli
+        run: bun run build:node -- --bundle-only ${{ matrix.target == 'darwin-x64' && '--skip-install' || '' }}
+      - name: Patch for Bun
+        working-directory: packages/cli/dist-node
+        run: |
+          cat > opencode-sea-shim.mjs <<'EOF'
+          import { createRequire } from "node:module"
+          const req = createRequire(import.meta.url)
+          const nodeModule = req("node:module")
+          export const isSea = () => false
+          export const getAssetKeys = () => []
+          export const getRawAsset = () => { throw new Error("SEA assets are unavailable in the bun-runnable bundle") }
+          export const registerHooks = nodeModule.registerHooks ?? (() => () => {})
+          EOF
+          sed -i.bak \
+            -e 's#from"node:sea"#from"./opencode-sea-shim.mjs"#g' \
+            -e 's#{createRequire,registerHooks}from"node:module"#{createRequire}from"node:module";import{registerHooks}from"./opencode-sea-shim.mjs"#g' \
+            -e 's#{registerHooks,createRequire}from"node:module"#{createRequire}from"node:module";import{registerHooks}from"./opencode-sea-shim.mjs"#g' \
+            -e 's#\.registerHooks({#.registerHooks?.({#g' opencode.mjs
+          rm -f opencode.mjs.bak
+      - name: Package
+        working-directory: packages/cli
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            linux-x64) os=linux; cpu=x64; libc='["glibc"]' ;;
+            linux-arm64) os=linux; cpu=arm64; libc='["glibc"]' ;;
+            darwin-arm64) os=darwin; cpu=arm64; libc=null ;;
+            darwin-x64) os=darwin; cpu=x64; libc=null ;;
+            windows-x64) os=win32; cpu=x64; libc=null ;;
+            windows-arm64) os=win32; cpu=arm64; libc=null ;;
+            *) exit 1 ;;
+          esac
+          jq -n --arg name "@me0wo/opencode-$TARGET" --arg version "$VERSION" \
+            --arg os "$os" --arg cpu "$cpu" --argjson libc "$libc" \
+            --arg effect "$(jq -r '.workspaces.catalog.effect' "$GITHUB_WORKSPACE/package.json")" \
+            '{name: $name, version: $version, license: "MIT", repository: {type: "git", url: "git+https://github.com/Sn0wo2/opencode.git"}, os: [$os], cpu: [$cpu], libc: $libc, dependencies: {effect: $effect, "@opencode/plugin": "2"}, publishConfig: {access: "public"}} | with_entries(select(.value != null))' > dist-node/package.json
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          npm pack ./dist-node --ignore-scripts --pack-destination "$GITHUB_WORKSPACE/out"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+      - name: Extract
+        if: matrix.verify == 'inline'
+        run: |
+          mkdir "$RUNNER_TEMP/oc"
+          tar -xzf out/*.tgz -C "$RUNNER_TEMP/oc" --strip-components=1
+      - name: Verify bundle
+        if: matrix.verify == 'inline'
+        working-directory: ${{ runner.temp }}/oc
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bun opencode.mjs --version
+          bun opencode.mjs --help >/dev/null
+          mkdir -p "nest/node_modules/@me0wo/opencode-$TARGET"
+          mv assets opencode.mjs opencode-sea-shim.mjs package.json "nest/node_modules/@me0wo/opencode-$TARGET/"
+          cd "nest/node_modules/@me0wo/opencode-$TARGET"
+          bun install
+          bun opencode.mjs --version
+          node opencode.mjs --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.verify != 'inline'
+        with:
+          name: dist-js-${{ matrix.target }}
+          compression-level: 0
+          path: out/*.tgz
+          retention-days: 2
+          if-no-files-found: error
+          overwrite: true
+      - name: Publish to npm
+        env:
+          PACKAGE: "@me0wo/opencode-${{ matrix.target }}"
+          TARBALL: ./out/me0wo-opencode-${{ matrix.target }}-${{ needs.sync.outputs.version }}.tgz
+          TAG: platform
+        run: |
+          for attempt in 1 2 3; do
+            if [[ $(npm view "$PACKAGE@$VERSION" version 2>/dev/null) == "$VERSION" ]]; then
+              exit 0
+            fi
+            if npm publish "$TARBALL" --ignore-scripts --provenance --tag "$TAG"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          [[ $(npm view "$PACKAGE@$VERSION" version) == "$VERSION" ]]
+
+  verify-js:
+    needs: [sync, build-js]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-arm64,   runner: ubuntu-24.04-arm }
+          - { target: windows-x64,   runner: windows-latest }
+          - { target: windows-arm64, runner: windows-11-arm }
+          - { target: darwin-arm64,  runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-js-${{ matrix.target }}
+          path: dist
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ needs.sync.outputs.bun }}
+          no-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26"
+      - name: Extract
+        shell: bash
+        run: |
+          mkdir oc
+          case "$RUNNER_OS" in
+            Windows) /c/Windows/System32/tar.exe -xzf dist/*.tgz -C oc --strip-components=1 ;;
+            *) tar -xzf dist/*.tgz -C oc --strip-components=1 ;;
+          esac
+      - name: Verify bundle
+        working-directory: oc
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bun opencode.mjs --version
+          bun opencode.mjs --help >/dev/null
+          mkdir -p "nest/node_modules/@me0wo/opencode-$TARGET"
+          mv assets opencode.mjs opencode-sea-shim.mjs package.json "nest/node_modules/@me0wo/opencode-$TARGET/"
+          cd "nest/node_modules/@me0wo/opencode-$TARGET"
+          bun install
+          bun opencode.mjs --version
+          node opencode.mjs --version
+
+  # Native client + Node SEA server per target. Linux cross-compiles with cargo-zigbuild,
+  # windows-x64 builds on windows-2025, everything else on its own platform runner.
+  build-native:
+    needs: [sync, build-web]
+    if: needs.sync.outputs.build-native == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64,     runner: ubuntu-24.04,   triple: x86_64-unknown-linux-gnu,  verify: inline }
+          - { target: linux-arm64,   runner: ubuntu-24.04,   triple: aarch64-unknown-linux-gnu, verify: ubuntu-24.04-arm }
+          - { target: windows-x64,   runner: windows-2025,   triple: x86_64-pc-windows-msvc,    verify: inline }
+          - { target: windows-arm64, runner: windows-11-arm, triple: aarch64-pc-windows-msvc,   verify: inline }
+          - { target: darwin-arm64,  runner: macos-26,       triple: aarch64-apple-darwin,      verify: inline }
+          - { target: darwin-x64,    runner: macos-15-intel, triple: x86_64-apple-darwin,       verify: inline }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPENCODE_TARGET: ${{ matrix.target }}
+      OPENCODE_CHANNEL: latest
+      OPENCODE_VERSION: ${{ needs.sync.outputs.version }}
+      OPENCODE_BUILD_USER_AGENT: ${{ needs.sync.outputs.user-agent }}
+      OPENCODE_NATIVE_COMMIT: ${{ needs.sync.outputs.sha }}
+      CARGO_PROFILE_DIST_STRIP: symbols
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      OPENCODE_WEB_DIR: ${{ github.workspace }}/.web
+      VERSION: ${{ needs.sync.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-web
+          path: .web
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-flags: ${{ matrix.target == 'darwin-x64' && '--os=darwin --cpu=x64' || matrix.target == 'linux-arm64' && '--cpu=*' || '' }}
+          cache: ${{ matrix.target != 'windows-arm64' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.4.0"
+          architecture: ${{ (endsWith(matrix.target, '-x64') || startsWith(matrix.target, 'linux-')) && 'x64' || 'arm64' }}
+      - name: Build fork Node SEA server
+        if: matrix.target != 'darwin-x64'
+        working-directory: packages/cli
+        run: bun run build:node -- --skip-install
+      - name: Build Intel macOS server with Bun (upstream SEA unsupported)
+        if: matrix.target == 'darwin-x64'
+        working-directory: packages/cli
+        env:
+          OPENCODE_TARGET: darwin-x64-baseline
+        run: |
+          OPENCODE_BUILD_USER_AGENT="opencode/latest/${OPENCODE_VERSION%%-*}/cli" bun run build -- --skip-install
+          codesign --force --sign - dist/cli-darwin-x64-baseline/bin/opencode
+      - name: Use a short Cargo home for Windows dependency checkouts
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          {
+            echo "CARGO_HOME=$SYSTEMDRIVE\\cargo"
+            echo CARGO_NET_GIT_FETCH_WITH_CLI=true
+          } >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CARGO_HOME || '~/.cargo' }}/registry/cache
+            ${{ env.CARGO_HOME || '~/.cargo' }}/git/db
+          key: fork-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/cli-rs/Cargo.lock') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os == 'Linux'
+        id: zigbuild
+        with:
+          path: |
+            ~/.cargo/bin/cargo-zigbuild
+            ${{ runner.temp }}/zig.tar.xz
+          key: fork-cargo-zigbuild-ubuntu-24.04-x64-0.24.1-zig-0.17.1
+      - name: Set up Zig for Linux
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          file=zig-x86_64-linux-0.17.1
+          test -f zig.tar.xz || curl -fsSL --retry 3 -o zig.tar.xz "https://ziglang.org/download/0.17.1/$file.tar.xz"
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz" | sha256sum -c
+          tar -xJf zig.tar.xz
+          echo "$PWD/$file" >> "$GITHUB_PATH"
+      - name: Build native client
+        working-directory: packages/cli-rs
+        env:
+          RUST_TARGET: ${{ matrix.triple }}
+          OPENCODE_NATIVE_NPM: "1"
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            rustup toolchain install
+            rustup target add --toolchain "$(rustup show active-toolchain | cut -d ' ' -f 1)" "$RUST_TARGET"
+            if [[ "${{ steps.zigbuild.outputs.cache-hit }}" != true ]]; then
+              cargo install cargo-zigbuild --locked --version 0.24.1
+            fi
+            OPENTUI_LIB_DIR="$(bun run script/opentui-native.ts --target "$RUST_TARGET")"
+            export OPENTUI_LIB_DIR
+            native_dir="target/$RUST_TARGET/dist"
+          else
+            rustup set default-host "$RUST_TARGET"
+            rustup toolchain install
+            [[ $(rustc -vV | sed -n 's/^host: //p' | tr -d '\r') == "$RUST_TARGET" ]]
+            native_dir=target/dist
+          fi
+          bun run script/notices.ts "$RUST_TARGET" target/notices
+          export OPENCODE_BUILD_USER_AGENT="opencode-native/${OPENCODE_VERSION%%-*}"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo zigbuild --locked --profile dist --bin opencode-native --target "$RUST_TARGET.2.17"
+            echo "OPENTUI_LICENSE_DIR=$OPENTUI_LIB_DIR/licenses" >> "$GITHUB_ENV"
+          else
+            bun run cargo build --locked --profile dist --bin opencode-native
+          fi
+          echo "NATIVE_DIR=packages/cli-rs/$native_dir" >> "$GITHUB_ENV"
+      - name: Pack native platform package
+        env:
+          NATIVE_OS: ${{ startsWith(matrix.target, 'windows-') && 'win32' || startsWith(matrix.target, 'linux-') && 'linux' || 'darwin' }}
+          NATIVE_CPU: ${{ endsWith(matrix.target, '-x64') && 'x64' || 'arm64' }}
+          EXE: ${{ startsWith(matrix.target, 'windows-') && '.exe' || '' }}
+        run: |
+          name="opencode-native-$OPENCODE_TARGET"
+          stage="stage/$name"
+          mkdir -p "$stage" out
+          if [[ "$OPENCODE_TARGET" == darwin-x64 ]]; then
+            install -m 755 packages/cli/dist/cli-darwin-x64-baseline/bin/opencode "$stage/opencode"
+            bun_version=$(bun -e 'console.log(require("./package.json").packageManager.split("@")[1])')
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/oven-sh/bun/bun-v$bun_version/LICENSE.md" -o "$stage/LICENSE.bun"
+          else
+            install -m 755 "packages/cli/dist/node/cli-node-$OPENCODE_TARGET/bin/opencode2-node$EXE" "$stage/opencode$EXE"
+            node=$(node -p 'process.execPath')
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              cp "$(dirname "$(cygpath -u "$node")")/LICENSE" "$stage/LICENSE.node"
+            else
+              cp "$(dirname "$node")/../LICENSE" "$stage/LICENSE.node"
+            fi
+          fi
+          install -m 755 "$NATIVE_DIR/opencode-native$EXE" "$stage/opencode-native$EXE"
+          printf '%s\n' "$OPENCODE_VERSION" > "$stage/opencode.version"
+          cp LICENSE packages/cli-rs/target/notices/* "$stage/"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cp -r "$OPENTUI_LICENSE_DIR" "$stage/"
+          else
+            cp -r packages/cli-rs/.opentui/*/host/licenses "$stage/"
+          fi
+          jq -n --arg name "@me0wo/$name" --arg version "$OPENCODE_VERSION" --arg os "$NATIVE_OS" --arg cpu "$NATIVE_CPU" \
+            '{name: $name, version: $version, license: "MIT", repository: {type: "git", url: "git+https://github.com/Sn0wo2/opencode.git"}, os: [$os], cpu: [$cpu], publishConfig: {access: "public"}} + if $os == "linux" then {libc: ["glibc"]} else {} end' > "$stage/package.json"
+          npm pack "./$stage" --pack-destination out
+      - name: Smoke test the packed native command and bundled backend
+        if: matrix.verify == 'inline'
+        timeout-minutes: 3
+        env:
+          EXE: ${{ startsWith(matrix.target, 'windows-') && '.exe' || '' }}
+          BACKEND_NAME: ${{ matrix.target == 'darwin-x64' && 'opencode' || 'opencode-patcher' }}
+        run: bash .github/fork/smoke-native.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.verify != 'inline'
+        with:
+          name: dist-native-${{ matrix.target }}
+          compression-level: 0
+          path: out/*.tgz
+          retention-days: 2
+          if-no-files-found: error
+          overwrite: true
+      - name: Publish to npm
+        env:
+          PACKAGE: "@me0wo/opencode-native-${{ matrix.target }}"
+          TARBALL: ./out/me0wo-opencode-native-${{ matrix.target }}-${{ needs.sync.outputs.version }}.tgz
+          TAG: platform
+        run: |
+          for attempt in 1 2 3; do
+            if [[ $(npm view "$PACKAGE@$VERSION" version 2>/dev/null) == "$VERSION" ]]; then
+              exit 0
+            fi
+            if npm publish "$TARBALL" --ignore-scripts --provenance --tag "$TAG"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          [[ $(npm view "$PACKAGE@$VERSION" version) == "$VERSION" ]]
+
+  verify-native-linux-arm64:
+    needs: [sync, build-native]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-native-linux-arm64
+          path: out
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.4.0"
+      - name: Smoke test the packed native command and bundled backend
+        timeout-minutes: 3
+        shell: bash
+        env:
+          OPENCODE_TARGET: linux-arm64
+          OPENCODE_VERSION: ${{ needs.sync.outputs.version }}
+          BACKEND_NAME: opencode-patcher
+        run: bash .github/fork/smoke-native.sh
+
+  publish-launcher-js:
+    needs: [sync, build-js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.sync.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+      - name: Stage launcher tarball
+        run: |
+          mkdir -p stage/@me0wo/opencode/bin
+          cp .github/fork/cli.mjs stage/@me0wo/opencode/bin/cli.mjs
+          jq -n --arg version "$VERSION" '{name: "@me0wo/opencode", version: $version, description: "OpenCode fork JS bundle", license: "MIT", bin: {"opencode-patcher": "bin/cli.mjs"}, files: ["bin/"], optionalDependencies: {"@me0wo/opencode-linux-x64": $version, "@me0wo/opencode-linux-arm64": $version, "@me0wo/opencode-darwin-arm64": $version, "@me0wo/opencode-darwin-x64": $version, "@me0wo/opencode-windows-x64": $version, "@me0wo/opencode-windows-arm64": $version}, engines: {node: ">=26.4.0"}, repository: {type: "git", url: "git+https://github.com/Sn0wo2/opencode.git"}, publishConfig: {access: "public"}}' > stage/@me0wo/opencode/package.json
+          npm pack "./stage/@me0wo/opencode" --ignore-scripts
+          {
+            echo "PACKAGE=@me0wo/opencode"
+            echo "TARBALL=./me0wo-opencode-$VERSION.tgz"
+            echo "TAG=latest"
+          } >> "$GITHUB_ENV"
+      - name: Publish to npm
+        run: |
+          for attempt in 1 2 3; do
+            if [[ $(npm view "$PACKAGE@$VERSION" version 2>/dev/null) == "$VERSION" ]]; then
+              exit 0
+            fi
+            if npm publish "$TARBALL" --ignore-scripts --provenance --tag "$TAG"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          [[ $(npm view "$PACKAGE@$VERSION" version) == "$VERSION" ]]
+
+  publish-launcher-native:
+    needs: [sync, build-native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.sync.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+      - name: Stage launcher tarball
+        run: |
+          bash .github/fork/stage-native.sh stage/@me0wo/opencode-native "$VERSION"
+          npm pack "./stage/@me0wo/opencode-native" --ignore-scripts
+          {
+            echo "PACKAGE=@me0wo/opencode-native"
+            echo "TARBALL=./me0wo-opencode-native-$VERSION.tgz"
+            echo "TAG=latest"
+          } >> "$GITHUB_ENV"
+      - name: Publish to npm
+        run: |
+          for attempt in 1 2 3; do
+            if [[ $(npm view "$PACKAGE@$VERSION" version 2>/dev/null) == "$VERSION" ]]; then
+              exit 0
+            fi
+            if npm publish "$TARBALL" --ignore-scripts --provenance --tag "$TAG"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          [[ $(npm view "$PACKAGE@$VERSION" version) == "$VERSION" ]]

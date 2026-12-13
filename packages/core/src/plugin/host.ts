@@ -615,6 +615,7 @@ export const makeFactory = Effect.fn("PluginHost.makeFactory")(function* (plugin
           title: input?.title,
           agent: input?.agent,
           model: input?.model,
+          variant: input?.experimental?.variant,
           metadata: input?.metadata,
           permissions: input?.permissions,
           ...(input?.parentID === undefined

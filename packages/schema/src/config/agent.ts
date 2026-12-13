@@ -11,6 +11,7 @@ export const Mode = Schema.Literals(["subagent", "primary", "all"])
 
 export class Info extends Schema.Class<Info>("Config.Agent")({
   model: ConfigModel.Selection.pipe(optional),
+  variant: ConfigModel.LegacyVariant,
   request: ConfigProvider.Request.pipe(optional),
   system: Schema.String.pipe(optional),
   description: Schema.String.pipe(optional),

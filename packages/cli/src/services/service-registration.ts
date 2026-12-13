@@ -8,6 +8,13 @@ import { NetAddress } from "effect/net"
 import { OPENCODE_VERSION } from "../version"
 
 const infoJson = Schema.fromJsonString(Service.Info)
+
+// The registration is machine-local state: local clients reach a wildcard bind on loopback, as the tunnel does.
+function registrationURL(address: NetAddress.SocketAddress) {
+  if (!NetAddress.isInetAddress(address)) return HttpServer.formatAddress(address)
+  const host = NetAddress.formatIp(address.address)
+  return host === "0.0.0.0" || host === "::" ? `http://127.0.0.1:${address.port}` : HttpServer.formatAddress(address)
+}
 const encodeInfo = Schema.encodeEffect(infoJson)
 const decodeInfo = Schema.decodeUnknownEffect(infoJson)
 
@@ -25,7 +32,7 @@ export const register = Effect.fnUntraced(function* (options: {
   const info = {
     id: options.id,
     version: OPENCODE_VERSION,
-    url: HttpServer.formatAddress(options.address),
+    url: registrationURL(options.address),
     pid: process.pid,
     password: options.password,
   }

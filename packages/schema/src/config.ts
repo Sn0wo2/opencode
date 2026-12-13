@@ -10,6 +10,7 @@ import { ConfigCompaction } from "./config/compaction.js"
 import { ConfigCommand } from "./config/command.js"
 import { ConfigExperimental } from "./config/experimental.js"
 import { ConfigFormatter } from "./config/formatter.js"
+import { ConfigFork } from "./config/fork.js"
 import { ConfigIdentity } from "./config/identity.js"
 import { ConfigLSP } from "./config/lsp.js"
 import { ConfigMCP } from "./config/mcp.js"
@@ -123,6 +124,7 @@ export class Info extends Schema.Class<Info>("Config.Info")({
       "Named ways to get a token from a company identity provider, which providers and remote MCP servers name in `identity`.",
   }),
   experimental: ConfigExperimental.Info.pipe(optional),
+  ...ConfigFork.fields,
 }) {}
 
 const AgentPatch = Schema.Struct({

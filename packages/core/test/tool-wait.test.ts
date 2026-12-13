@@ -112,7 +112,7 @@ describe("WaitTool", () => {
   off.it.live("is not registered without full Code Mode, and no session hides it", () =>
     Effect.gen(function* () {
       expect(yield* registerWait).toBeUndefined()
-      expect(modelTools({ websearch: false, fullCodeMode: true }).hidden.has("wait")).toBe(false)
+      expect(modelTools({ websearch: false }).hidden.has("wait")).toBe(false)
     }),
   )
 
