@@ -25,7 +25,9 @@ export const register = Effect.fnUntraced(function* (options: {
   const info = {
     id: options.id,
     version: OPENCODE_VERSION,
-    url: HttpServer.formatAddress(options.address),
+    url: HttpServer.formatAddress(options.address)
+      .replace(/^http:\/\/0\.0\.0\.0:/, "http://127.0.0.1:")
+      .replace(/^http:\/\/\[::\]:/, "http://[::1]:"),
     pid: process.pid,
     password: options.password,
   }

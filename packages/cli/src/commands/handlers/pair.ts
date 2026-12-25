@@ -57,7 +57,8 @@ export default Runtime.handler(
       ].join(EOL) + EOL,
     )
 
-    if (input.remote || Option.isSome(input.url)) return
+    if (input.remote || Option.isSome(input.url) || remote.length > 0) return
+    if (config.hostname !== undefined && ["0.0.0.0", "::", "[::]"].includes(config.hostname)) return
     const url = new URL(endpoint.url)
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return
     process.stderr.write(
