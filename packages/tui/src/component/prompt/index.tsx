@@ -1354,9 +1354,30 @@ export function Prompt(props: PromptProps) {
       (provider) => provider.id === selection.providerID,
     )?.experimental?.identity
     if (usesModel && !identity && !local.model.available(selection)) {
+      const sessionID = props.sessionID
+      const text = store.prompt.text
+      const location = currentLocation.ref
+      data.location.model.invalidate(location)
+      const synced = await data.location.model.sync(location).then(() => true, () => false)
+      if (disposed || input.isDestroyed || sessionID !== props.sessionID || text !== input.plainText) return false
+      const persisted = sessionID ? data.session.get(sessionID)?.model : undefined
+      const known =
+        persisted?.providerID === selection.providerID &&
+        persisted.id === selection.modelID &&
+        persisted.variant === selection.variant
+      if (!local.model.available(selection) && (synced || !known)) {
+        toast.show({
+          title: "Model unavailable",
+          message: `${selection.providerID}/${selection.modelID} is not available in this session's location`,
+          variant: "warning",
+        })
+        return false
+      }
+    }
+    if (usesModel && local.model.variant.unavailable()) {
       toast.show({
-        title: "Model unavailable",
-        message: `${selection.providerID}/${selection.modelID} is not available in this session's location`,
+        title: "Variant unavailable",
+        message: `${selection.providerID}/${selection.modelID} does not support "${selection.variant}"`,
         variant: "warning",
       })
       return false
@@ -1442,6 +1463,7 @@ export function Prompt(props: PromptProps) {
           variant,
         },
       })
+      const restoreStartup = local.model.setStartupSession(created.id)
       if (newSessionID !== undefined) created.request.catch(() => args.restoreNewSessionID(newSessionID))
       sessionID = created.id
       session = data.session.get(created.id)
@@ -1452,6 +1474,7 @@ export function Prompt(props: PromptProps) {
           }
         }),
         recover: (error) => {
+          restoreStartup?.()
           toast.show({
             title: data.session.get(created.id) ? "Failed to set up session" : "Creating a session failed",
             message: errorMessage(error),

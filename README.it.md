@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · Questo fork segue il ramo `dev` del progetto originale · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | Installazione o aggiornamento | Avvio |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | CLI nativa sperimentale con server integrato | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [Configurare modelli, plugin e rete locale (EN)](README.md) · Se cambi fornitore, il nuovo fornitore può ricevere i messaggi conservati nella finestra di contesto.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

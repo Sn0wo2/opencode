@@ -14,6 +14,21 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo’s OpenCode fork](https://github.com/Sn0wo2/opencode)** tracks upstream `dev`. Choose one CLI for Linux, macOS or Windows on x64 or ARM64.
+>
+> | CLI | Install or update | Run |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | Native (experimental, bundled server) | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> - Plugins can register **ACP agents**. To use Antigravity, sign in locally with `agy` and set `experimental.antigravity` to `true`.
+> - Set the default model variant with `variant` or pass `--variant` to the JavaScript CLI. Configure the `/goal` reviewer with `goal.model`, `goal.variant` and `goal.prompt`.
+> - Node.js can load **TypeScript plugins**. Set `prompt`, `model`, `variant` and `history` in [oc-btw](https://github.com/Sn0wo2/oc-btw) for `/btw`.
+> - [oc-idle-compaction](https://github.com/Sn0wo2/oc-idle-compaction) schedules idle compaction, adds `/idle-compact` and reads `agents.compaction.system` for summary compaction. ACP agents use their own summary instructions.
+> - For **LAN pairing**, set `hostname` to `0.0.0.0` or `::`. Local clients still connect over loopback.
+> - **Native compaction** ignores the summary prompt. `agents.compaction.model` can select another model from the same provider. Switching models, accounts or providers can reuse a saved context window. **A new provider may receive retained messages**, even if it rejects the window.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · Bản fork này theo sát nhánh `dev` của dự án gốc · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | Cài đặt hoặc cập nhật | Chạy |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | CLI gốc thử nghiệm tích hợp máy chủ | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [Cấu hình mô hình, plugin và mạng LAN (EN)](README.md) · Khi bạn đổi nhà cung cấp, nhà cung cấp mới có thể nhận được các tin nhắn trong cửa sổ ngữ cảnh đã lưu.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

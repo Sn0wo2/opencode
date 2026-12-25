@@ -113,6 +113,8 @@ declare module "opencode:plugin" {
     text: string
     cursor: number
     focused: boolean
+    session?: string
+    shell?: boolean
   }
 
   /** An edit of the composer. */
@@ -122,6 +124,18 @@ declare module "opencode:plugin" {
   } | {
     text: string
     type: "insert"
+  } | {
+    text: string
+    session?: string
+    type: "placeholder"
+  } | {
+    session: string
+    text: string
+    type: "suggest"
+  } | {
+    session: string
+    text: string
+    type: "status"
   } | {
     type: "submit"
   }

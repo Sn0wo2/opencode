@@ -1,3 +1,4 @@
+import { Temporary, command, list, temporaryPrefix } from "../temporary"
 import { FileSystem } from "@opencode/core/filesystem"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
@@ -12,7 +13,7 @@ import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { InstructionEntry } from "@opencode/core/session/instruction-entry"
 import { Form } from "@opencode/core/form"
-import { DateTime, Effect, Stream } from "effect"
+import { DateTime, Effect, Option, Stream } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
 import { SessionMediaMessageResponse } from "@opencode/protocol/groups/message"
@@ -54,6 +55,7 @@ function missingForm(id: Form.ID) {
 
 export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handlers) =>
   Effect.gen(function* () {
+    const temporary = yield* Temporary
     const session = yield* Session.Service
     const transfer = yield* SessionTransfer.Service
     const instructions = yield* InstructionEntry.Service
@@ -116,14 +118,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.list",
         Effect.fnUntraced(function* (ctx) {
-          return yield* session
-            .list(ctx.query)
-            .pipe(
-              Effect.catchTag(
-                "Session.InvalidListCursorError",
-                (error) => new InvalidCursorError({ message: error.message }),
-              ),
-            )
+          return yield* list(session, temporary, ctx.query).pipe(
+            Effect.catchTag(
+              "Session.InvalidListCursorError",
+              (error) => new InvalidCursorError({ message: error.message }),
+            ),
+          )
         }),
       )
       .handle(
@@ -150,14 +150,25 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.create",
         Effect.fnUntraced(function* (ctx) {
+          const { id, parentID, metadata } = ctx.payload
+          if (parentID && temporary?.closing.has(parentID))
+            return yield* new InvalidRequestError({ message: "Parent session storage is changing.", field: "parentID" })
+          const transient = temporary && (metadata?.temporary === true || (parentID && temporary.ids.has(parentID)))
+          if (id && transient) {
+            const existing = yield* session.get(id).pipe(Effect.option)
+            if (Option.isSome(existing)) return { data: existing.value }
+          }
+          const target =
+            temporary && (transient || (id && temporary.ids.has(id))) ? (yield* temporary.open).session : session
           return {
-            data: yield* session
+            data: yield* target
               .create({
                 id: ctx.payload.id,
                 title: ctx.payload.title,
                 agent: ctx.payload.agent,
                 model: ctx.payload.model,
-                metadata: ctx.payload.metadata,
+                variant: ctx.payload.experimental?.variant ?? ctx.payload.model?.variant,
+                metadata: transient && metadata ? { ...metadata, temporary: true } : metadata,
                 permissions: ctx.payload.permissions,
                 ...(ctx.payload.parentID === undefined
                   ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) } }
@@ -169,6 +180,35 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                   "Session.FolderNotFoundError",
                   (error) => new InvalidRequestError({ message: error.message }),
                 ),
+                Effect.catchTag(
+                  "Integration.Authorization",
+                  (error) =>
+                    new InvalidRequestError({
+                      message:
+                        error.cause instanceof Error && error.cause.message.trim()
+                          ? error.cause.message
+                          : "Authentication failed",
+                      kind: "integration_authorization",
+                    }),
+                ),
+                Effect.catchTag(
+                  [
+                    "SessionRunnerModel.ModelUnavailableError",
+                    "SessionRunnerModel.ModelNotSelectedError",
+                    "SessionRunnerModel.VariantUnavailableError",
+                  ],
+                  (error) =>
+                    new InvalidRequestError({
+                      message: error.message,
+                      field:
+                        ctx.payload.experimental?.variant !== undefined
+                          ? "experimental.variant"
+                          : error._tag === "SessionRunnerModel.VariantUnavailableError"
+                            ? "model.variant"
+                            : "model",
+                    }),
+                ),
+                locationErrors,
               ),
           }
         }),
@@ -176,10 +216,24 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.import",
         Effect.fnUntraced(function* (ctx) {
+          const { info } = ctx.payload
+          const transient =
+            temporary && (info.metadata?.temporary === true || (info.parentID && temporary.ids.has(info.parentID)))
+          if (
+            temporary &&
+            ((info.parentID && temporary.closing.has(info.parentID)) ||
+              temporary.ids.has(info.id) ||
+              (transient && (yield* session.get(info.id).pipe(Effect.option, Effect.map(Option.isSome)))))
+          )
+            return yield* new ConflictError({ message: "Session already exists", resource: info.id })
+          const target = transient ? (yield* temporary.open).transfer : transfer
           return {
-            data: yield* transfer
+            data: yield* target
               .import({
-                data: { info: ctx.payload.info, messages: ctx.payload.messages },
+                data: {
+                  info: transient ? { ...info, metadata: { ...info.metadata, temporary: true } } : info,
+                  messages: ctx.payload.messages,
+                },
                 location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) },
               })
               .pipe(
@@ -221,7 +275,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.active",
         Effect.fnUntraced(function* () {
-          const active = yield* session.active
+          const active = new Set(yield* session.active)
+          if (temporary?.memory) for (const id of yield* temporary.memory.session.active) active.add(id)
           return {
             data: Object.fromEntries(Array.from(active, (sessionID) => [sessionID, { type: "running" as const }])),
           }
@@ -338,7 +393,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
           if (ctx.payload.title !== undefined) {
             if (ctx.payload.title) {
               yield* session
-                .rename({ sessionID: ctx.params.sessionID, title: ctx.payload.title })
+                .rename({
+                  sessionID: ctx.params.sessionID,
+                  title: temporary?.memory?.session === session && !ctx.payload.title.startsWith(temporaryPrefix)
+                    ? temporaryPrefix + ctx.payload.title
+                    : ctx.payload.title,
+                })
                 .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
             } else {
               yield* SessionTitle.Service.use((title) => title.generate(ctx.params.sessionID)).pipe(
@@ -349,7 +409,15 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
           }
           if (ctx.payload.metadata !== undefined)
             yield* session
-              .setMetadata({ sessionID: ctx.params.sessionID, metadata: ctx.payload.metadata })
+              .setMetadata({
+                sessionID: ctx.params.sessionID,
+                metadata:
+                  temporary?.memory?.session === session
+                    ? { ...ctx.payload.metadata, temporary: true }
+                    : ctx.payload.metadata?.temporary === true
+                      ? { ...ctx.payload.metadata, temporary: false }
+                      : ctx.payload.metadata,
+              })
               .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
           if (ctx.payload.permissions !== undefined)
             yield* session
@@ -422,6 +490,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.command",
         Effect.fnUntraced(function* (ctx) {
+          const id = ctx.params.sessionID
+          const name = ctx.payload.name
+          if (temporary && name === "temp") {
+            yield* command(temporary, session, id, ctx.payload.text)
+            return HttpApiSchema.NoContent.make()
+          }
           yield* session
             .command({
               sessionID: ctx.params.sessionID,
@@ -723,9 +797,22 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.generate",
         Effect.fnUntraced(function* (ctx) {
+          const variantField =
+            ctx.payload.experimental?.variant !== undefined
+              ? "experimental.variant"
+              : ctx.payload.experimental?.model?.variant !== undefined
+                ? "experimental.model.variant"
+                : undefined
           const result = yield* Effect.catchTags(
             session.generate({ sessionID: ctx.params.sessionID, ...ctx.payload }),
-            { "Session.NotFoundError": missingSession, ...promptErrors },
+            {
+              "Session.NotFoundError": missingSession,
+              ...promptErrors,
+              "SessionRunnerModel.VariantUnavailableError": (error) =>
+                variantField === undefined
+                  ? new ServiceUnavailableError({ message: error.message, service: "session generation" })
+                  : new InvalidRequestError({ message: error.message, field: variantField }),
+            },
             (error) => new ServiceUnavailableError({ message: error.message, service: "session generation" }),
           )
           return { data: result }

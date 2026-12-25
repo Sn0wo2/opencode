@@ -353,6 +353,16 @@ impl Host for Tui {
         match edit {
             abi::ComposerEdit::Set { text } => prompt.set_text(&text),
             abi::ComposerEdit::Insert { text } => drop(prompt.textarea.insert(&text)),
+            abi::ComposerEdit::Placeholder { session, text } => {
+                if prompt.session.as_ref().map(|id| &id.0) == session.as_ref() {
+                    prompt.textarea.placeholder(text);
+                }
+            }
+            abi::ComposerEdit::Suggest { session, text } | abi::ComposerEdit::Status { session, text } => {
+                if prompt.session.as_ref().is_some_and(|id| id.0 == session) {
+                    prompt.textarea.placeholder(text);
+                }
+            }
             abi::ComposerEdit::Submit if prompt.submittable(self) => {
                 crate::prompt::submit::submit(&prompt, SessionInboxDelivery::Steer);
             }
@@ -1021,7 +1031,13 @@ impl abi::Read for Reader<'_> {
         let text = prompt.textarea.text();
         // The buffer converts the cursor's cells to a byte with its own widths: a tab takes the tab width.
         let cursor = opencode_tui_ui::prompt_input::index_at(&prompt.textarea, prompt.textarea.cursor_offset());
-        Some(abi::Composer { text, cursor, focused: prompt.focused() })
+        Some(abi::Composer {
+            session: prompt.session.as_ref().map(|id| id.0.clone()),
+            shell: prompt.mode.get() == crate::prompt::editor::Mode::Shell,
+            text,
+            cursor,
+            focused: prompt.focused(),
+        })
     }
 
     fn variants(&self) -> Vec<String> {

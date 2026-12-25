@@ -1,5 +1,6 @@
 export * as EventFeed from "./event-feed"
 
+import { Temporary } from "./temporary"
 import { Bus } from "@opencode/core/bus"
 import { Event } from "@opencode/schema/event"
 import { isOpenCodeEvent, type OpenCodeEvent } from "@opencode/protocol/groups/event"
@@ -69,8 +70,10 @@ export const make = Effect.fn("EventFeed.make")(function* (
     Queue.failCauseUnsafe(subscriber, Cause.fail(new SubscriberOverflowError({ capacity })))
   }
 
+  const temporary = yield* Temporary
   const publish = Effect.fnUntraced(function* (event: Event.Payload) {
     if (!isOpenCodeEvent(event)) return
+    if (event.type === "session.deleted" && temporary?.closing.get(event.data.sessionID) === "move") return
     let encoded: string | undefined
     for (const [subscriber, types] of subscribers) {
       if (types && !types.has(event.type)) continue
@@ -91,6 +94,7 @@ export const make = Effect.fn("EventFeed.make")(function* (
     }
   })
 
+  if (temporary) temporary.publish ??= publish
   const unsubscribe = yield* observe(publish)
   yield* Effect.addFinalizer(() => unsubscribe)
 

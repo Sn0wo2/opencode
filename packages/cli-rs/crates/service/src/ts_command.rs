@@ -67,6 +67,14 @@ impl TsCommand {
             }
             return Ok(Self::new(program));
         }
+        if let Some(command) = var("OPENCODE_FORK_JS_COMMAND") {
+            let (program, args): (String, Vec<String>) =
+                serde_json::from_str(&command.to_string_lossy()).map_err(|_| Error::NotFound)?;
+            if is_self(Path::new(&program)) {
+                return Err(Error::SelfExecutable(program));
+            }
+            return Ok(Self { program: program.into(), args: args.into_iter().map(OsString::from).collect() });
+        }
         let saw_self = Cell::new(false);
         if let Some(bundled) = bundled {
             if !is_self(&bundled) {

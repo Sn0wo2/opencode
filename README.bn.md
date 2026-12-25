@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · এই ফর্কটি মূল প্রকল্পের `dev` শাখা অনুসরণ করে · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | ইনস্টল বা আপডেট | চালান |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | পরীক্ষামূলক নেটিভ CLI, সার্ভারসহ | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [মডেল, প্লাগইন ও LAN সেটিংস (EN)](README.md) · প্রোভাইডার বদলালে নতুন প্রোভাইডার সংরক্ষিত কনটেক্সট উইন্ডোর বার্তাগুলো পেতে পারে।
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

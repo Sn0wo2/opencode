@@ -637,6 +637,7 @@ function App() {
   const [resolving, setResolving] = createSignal(Boolean(args.sessionID ? args.fork : shouldContinue))
   const finishStartup = (sessionID?: string) => {
     batch(() => {
+      if (sessionID) local.model.setStartupSession(sessionID)
       route.navigate(
         sessionID
           ? { type: "session", sessionID, prompt: startupPrompt }
@@ -720,6 +721,7 @@ function App() {
         if (providerID && modelID) local.model.set({ providerID, modelID }, { recent: true })
       }
       if (args.sessionID && !args.fork) {
+        local.model.setStartupSession(args.sessionID)
         route.navigate({
           type: "session",
           sessionID: args.sessionID,

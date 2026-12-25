@@ -229,7 +229,7 @@ export const node = makeGlobalNode({
   deps: [App.node, Bus.node, Database.node, Instance.node, Project.node, Session.node],
 })
 
-function isSettled(message: SessionMessage.Info) {
+export function isSettled(message: SessionMessage.Info) {
   if (message.type === "assistant") return message.time.completed !== undefined
   if (message.type === "shell" || message.type === "compaction") return message.status !== "running"
   return true

@@ -173,7 +173,51 @@ export function context(base: Base, carrier: Carrier) {
   const failed = (key: string) => carrier.readError?.(key)
   // Bumped as the theme changes, which the JS host tells as the listened key `theme`.
   const themed = createRoot(() => createSignal(0))
+  class PromptEditor extends EventEmitter {
+    readonly editBuffer = new EventEmitter()
+    readonly traits = { role: "prompt", status: "NORMAL" }
+    plainText = ""
+    focused = false
+    private hint = ""
+    constructor(readonly session: string | undefined) {
+      super()
+    }
+    get placeholder() {
+      return this.hint
+    }
+    set placeholder(text: string) {
+      if (editor !== this || this.hint === text) return
+      this.hint = text
+      void carrier.effect({ type: "composer-edit", edit: { type: "placeholder", session: this.session, text } })
+    }
+    insertText(text: string) {
+      if (editor === this && this.focused) void carrier.effect({ type: "composer-edit", edit: { type: "insert", text } })
+    }
+  }
+  let editor: PromptEditor | undefined
   carrier.listen((key) => {
+    if (key === "composer") {
+      const state = carrier.read(key)
+      if (editor && (!state || editor.session !== state.session)) {
+        const old = editor
+        editor = undefined
+        old.focused = false
+        old.emit("blur")
+      }
+      if (state) {
+        const current = (editor ??= new PromptEditor(state.session))
+        const status = state.shell ? "SHELL" : "NORMAL"
+        const changed = current.plainText !== state.text
+        const mode = current.traits.status !== status
+        const focus = current.focused !== state.focused
+        current.plainText = state.text
+        current.traits.status = status
+        current.focused = state.focused
+        if (changed) current.editBuffer.emit("content-changed")
+        if (mode) current.emit("traits-changed")
+        if (focus) current.emit(state.focused ? "focus" : "blur")
+      }
+    }
     if (key === "theme") return themed[1]((count) => count + 1)
     pushed.add(key)
     const version = versions.get(key)
@@ -1378,8 +1422,8 @@ export function context(base: Base, carrier: Carrier) {
         return root
       },
       get currentFocusedEditor() {
-        unsupported("renderer.currentFocusedEditor")
-        return undefined
+        read("composer", { type: "composer" })
+        return editor?.focused ? editor : undefined
       },
       get currentFocusedRenderable() {
         unsupported("renderer.currentFocusedRenderable")

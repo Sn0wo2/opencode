@@ -123,6 +123,19 @@ export class Info extends Schema.Class<Info>("Config.Info")({
       "Named ways to get a token from a company identity provider, which providers and remote MCP servers name in `identity`.",
   }),
   experimental: ConfigExperimental.Info.pipe(optional),
+  variant: ConfigModel.VariantID.pipe(optional).annotate({
+    description: "Default model variant, including when the model is inherited",
+  }),
+  goal: Schema.Struct({
+    model: ConfigModel.Selection.pipe(optional),
+    variant: ConfigModel.VariantID.pipe(optional),
+    prompt: Schema.String.pipe(optional).annotate({
+      description:
+        "Replaces the reviewer prompt. Supports ${objective}, ${background} and ${wait}; output must be a JSON verdict.",
+    }),
+  })
+    .pipe(optional)
+    .annotate({ description: "The /goal loop's reviewer behavior" }),
 }) {}
 
 const AgentPatch = Schema.Struct({

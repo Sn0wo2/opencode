@@ -54,10 +54,12 @@ import { Environments } from "@opencode/core/environments"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { Watcher } from "@opencode/core/filesystem/watcher"
 import { FileWatch } from "@opencode/core/filesystem/file-watch"
-import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse, UrlParams } from "effect/http"
+import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse, UrlParams } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { Context, Effect, Layer, Option } from "effect"
+import { Context, Effect, Layer, Option, Scope } from "effect"
 import { Base64 } from "effect/encoding"
+import { isOpenCodeEvent } from "@opencode/protocol/groups/event"
+import { Temporary, type TemporarySessions } from "./temporary"
 import { Api } from "./api"
 import { ServerAuth } from "./auth"
 import { SpaceStore } from "./space-store"
@@ -146,7 +148,61 @@ export function createRoutes(
   serviceURLs: () => ReadonlyArray<string> = () => [],
   overrides: LayerNode.Replacements = [],
 ) {
-  return makeRoutes(options.password ? Option.some(options.password) : Option.none(), options, serviceURLs, overrides)
+  const password = options.password ? Option.some(options.password) : Option.none<string>()
+  return Layer.unwrap(
+    Effect.gen(function* () {
+      const scope = yield* Effect.scope
+      const startup = yield* Effect.context<never>()
+      const temporary: TemporarySessions = {
+        ids: new Set(),
+        closing: new Map(),
+        get saved() {
+          return Context.get(primary, SessionTransfer.Service)
+        },
+        open: yield* Effect.cached(
+          Effect.gen(function* () {
+            const memory = yield* Layer.buildWithScope(
+              makeRoutes(
+                password,
+                { ...options, database: { path: ":memory:" } },
+                serviceURLs,
+                [
+                  ...overrides,
+                  Credential.node.replace(Layer.succeed(Credential.Service, Context.get(primary, Credential.Service))),
+                  BlobStore.node.replace(BlobStore.unsupportedLayer),
+                ],
+                temporary,
+                true,
+              ).pipe(Layer.provide(HttpServer.layerServices), Layer.fresh),
+              scope,
+            ).pipe(Effect.updateContext((_: Context.Context<never>) => startup))
+            const events = Context.get(memory, Bus.Service)
+            const stop = yield* events.listen((event) =>
+              Effect.gen(function* () {
+                if (!isOpenCodeEvent(event)) return
+                if (event.type === "session.created" || event.type === "session.forked")
+                  temporary.ids.add(event.data.sessionID)
+                if (event.type === "session.deleted") temporary.ids.delete(event.data.sessionID)
+                if (temporary.publish) yield* temporary.publish(event)
+              }),
+            )
+            yield* Scope.addFinalizer(scope, stop)
+            temporary.memory = {
+              session: Context.get(memory, Session.Service),
+              transfer: Context.get(memory, SessionTransfer.Service),
+              handle: Context.get(memory, HttpRouter.HttpRouter).asHttpEffect(),
+            }
+            return temporary.memory
+          }).pipe(Effect.orDie, Effect.uninterruptible),
+        ),
+      }
+      const primary = yield* Layer.buildWithScope(
+        makeRoutes(password, options, serviceURLs, overrides, temporary),
+        scope,
+      )
+      return Layer.succeedContext(primary)
+    }),
+  )
 }
 
 type InstanceNode = LayerNode.Provider<Instance.Service, never, typeof Node.tags.values.global>
@@ -175,6 +231,8 @@ function makeRoutes(
   serviceURLs: () => ReadonlyArray<string>,
   // Runtime-profile replacements (e.g. workerd) applied after the standard set, so later entries win.
   overrides: LayerNode.Replacements,
+  temporary?: TemporarySessions,
+  memory = false,
 ) {
   const auth = ServerAuth.Config.configLayer({ password })
   // Code Mode `opencode://` fetches go straight to this router, set once the router below is built. They carry the
@@ -257,7 +315,19 @@ function makeRoutes(
     : build(overrides)
   return serviceLayer.pipe(
     Layer.flatMap((context) => {
-      const services = Layer.succeedContext(context)
+      const selectStorage = HttpRouter.middleware((effect) =>
+        Effect.gen(function* () {
+          const route = yield* HttpRouter.RouteContext
+          const id = route.params.sessionID
+          if (!memory && temporary && id) {
+            if (temporary.closing.has(id) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
+              return HttpServerResponse.jsonUnsafe({ message: "Session storage is changing" }, { status: 409 })
+            if (temporary.memory && temporary.ids.has(id)) return yield* temporary.memory.handle.pipe(Effect.orDie)
+          }
+          return yield* effect
+        }),
+      )
+      const services = Layer.succeedContext(Context.add(context, Temporary, temporary))
       const requestServices = Layer.merge(
         Layer.succeedContext(
           Context.pick(
@@ -279,6 +349,7 @@ function makeRoutes(
         Layer.provide(authorizationLayer),
         Layer.provide(schemaErrorLayer),
         Layer.provide(auth),
+        Layer.provide(selectStorage.layer),
         Layer.provide(internalAllowlist.layer),
         HttpRouter.provideRequest(requestServices),
         Layer.merge(defectResponseLayer),
@@ -298,7 +369,7 @@ function makeRoutes(
           }),
         ),
       )
-      return Layer.merge(api, V1Migration.layer.pipe(Layer.provide(services)))
+      return Layer.merge(api, memory ? Layer.empty : V1Migration.layer.pipe(Layer.provide(services)))
     }),
   )
 }

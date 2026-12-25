@@ -1,0 +1,33 @@
+name: Fork npm publish
+description: Publish a verified package under its release tag.
+inputs:
+  package:
+    description: Package name to publish.
+    required: true
+  tarball:
+    description: Package tarball path.
+    required: true
+  version:
+    description: Dist version.
+    required: true
+  tag:
+    description: npm distribution tag.
+    default: platform
+runs:
+  using: composite
+  steps:
+    - env:
+        PACKAGE: ${{ inputs.package }}
+        TAG: ${{ inputs.tag }}
+        TARBALL: ${{ inputs.tarball }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        for attempt in 1 2 3; do
+          if [[ $(npm view "$PACKAGE@$VERSION" version --fetch-retries=0 2>/dev/null) == "$VERSION" ]] ||
+            npm publish "$TARBALL" --ignore-scripts --provenance --tag "$TAG"; then
+            exit 0
+          fi
+          if [[ "$attempt" != 3 ]]; then sleep 5; fi
+        done
+        [[ $(npm view "$PACKAGE@$VERSION" version --fetch-retries=0) == "$VERSION" ]]
+      shell: bash

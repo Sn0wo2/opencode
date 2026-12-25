@@ -7,7 +7,7 @@ import type {
 } from "@agentclientprotocol/sdk"
 import { StreamEvent, ToolResultValue } from "@opencode/ai/effect"
 import { isDeepStrictEqual } from "node:util"
-import { isRecord, parseTodos } from "./tool.js"
+import { isRecord, parseTodos } from "@opencode/plugin/acp-tool"
 import { TodoTool } from "../../tool/plugin/todo.js"
 
 /** Called only for an operation that maps to a concrete OpenCode permission. */

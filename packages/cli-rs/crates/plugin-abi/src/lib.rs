@@ -1893,6 +1893,10 @@ pub enum HostRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Composer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub shell: bool,
     /// The text as the composer shows it: a compact paste is its label, such as `[Pasted ~3 lines]`.
     pub text: String,
     /// The cursor, as a byte offset into `text`.
@@ -1908,9 +1912,26 @@ pub struct Composer {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ComposerEdit {
     /// Replaces the text and its attachments, and puts the cursor at the end. The mode stays.
-    Set { text: String },
+    Set {
+        text: String,
+    },
     /// Inserts `text` at the cursor, in place of a selection, as typing it does.
-    Insert { text: String },
+    Insert {
+        text: String,
+    },
+    Placeholder {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        text: String,
+    },
+    Suggest {
+        session: String,
+        text: String,
+    },
+    Status {
+        session: String,
+        text: String,
+    },
     /// Submits the composer as enter does, whether or not it has focus; nothing while it may not submit (a home form,
     /// another pane with the input), as TS's `submit` refuses a disabled prompt.
     Submit,

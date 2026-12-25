@@ -1,10 +1,11 @@
-import type { Client, ContentBlock, PromptResponse, ToolCallUpdate } from "@agentclientprotocol/sdk"
+import type { Client, ContentBlock, McpServer, PromptResponse, ToolCallUpdate } from "@agentclientprotocol/sdk"
 import type { FileDiff } from "@opencode/schema/file-diff"
 import type { Model } from "@opencode/schema/model"
 import type { Effect } from "effect"
 
 export type ToolPermission =
   | { action: "acp"; tool: string }
+  | { action: "opencode"; tool: string; input: unknown }
   | { action: "shell"; command: string; cwd?: string }
   | { action: "webfetch"; url: string }
   | { action: "read"; paths: string[] }
@@ -45,12 +46,14 @@ type Target = {
 
 export interface TurnBackend {
   readonly command: readonly [string, ...string[]]
+  readonly opencodeTools?: boolean | "approval"
   readonly connect: (
     command: readonly [string, ...string[]],
     cwd: string,
     client: Client,
     signal: AbortSignal,
     resume?: { sessionId: string; legacy?: boolean },
+    servers?: McpServer[],
   ) => Promise<Peer>
   readonly loadTools?: () => Promise<ToolAdapter>
   readonly resolve: (available: readonly Model.Info[], model: Model.Ref, directory: string) => Target | undefined

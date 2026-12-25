@@ -1,0 +1,8 @@
+[
+  {"target":"linux-x64","enabled":false,"runner":"ubuntu-24.04","triple":"x86_64-unknown-linux-gnu"},
+  {"target":"linux-arm64","enabled":false,"runner":"ubuntu-24.04","triple":"aarch64-unknown-linux-gnu"},
+  {"target":"windows-x64","enabled":true,"runner":"windows-2025","triple":"x86_64-pc-windows-msvc"},
+  {"target":"windows-arm64","enabled":false,"runner":"windows-11-arm","triple":"aarch64-pc-windows-msvc"},
+  {"target":"darwin-arm64","enabled":false,"runner":"macos-26","triple":"aarch64-apple-darwin"},
+  {"target":"darwin-x64","enabled":false,"runner":"macos-26","triple":"x86_64-apple-darwin"}
+]

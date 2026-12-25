@@ -1000,7 +1000,6 @@ test("a built renderable added by a ref draws, and the renderer has a root", () 
   expect(renderer.currentFocusedEditor).toBeUndefined()
   expect(fake.warnings()).toEqual([
     "t.built: renderer.root is not supported by opencode-native yet",
-    "t.built: renderer.currentFocusedEditor is not supported by opencode-native yet",
   ])
 })
 

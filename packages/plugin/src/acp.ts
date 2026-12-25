@@ -1,4 +1,4 @@
-import type { Client, SessionConfigOption } from "@agentclientprotocol/sdk"
+import type { Client, McpServer, SessionConfigOption } from "@agentclientprotocol/sdk"
 import { execFile, spawn } from "node:child_process"
 import { Writable } from "node:stream"
 import { Schema } from "effect"
@@ -12,6 +12,7 @@ export interface AcpOptions {
   readonly name?: string
   readonly command: readonly [string, ...string[]]
   readonly pricing?: string
+  readonly opencodeTools?: boolean
   readonly loadTools?: TurnBackend["loadTools"]
 }
 
@@ -35,6 +36,7 @@ export async function connect(
   signal: AbortSignal,
   resume?: { sessionId: string; legacy?: boolean },
   preferLegacy = false,
+  mcpServers: McpServer[] = [],
 ) {
   const { ClientSideConnection, ndJsonStream } = await import("@agentclientprotocol/sdk")
   signal.throwIfAborted()
@@ -131,18 +133,20 @@ export async function connect(
   try {
     const initialized = await rpc(connection.initialize({ protocolVersion: 1, clientCapabilities: {} }))
     if (initialized.protocolVersion !== 1) throw new Error("ACP agent does not support ACP protocol version 1")
+    if (mcpServers.length && !initialized.agentCapabilities?.mcpCapabilities?.http)
+      throw new Error("ACP agent does not support HTTP MCP")
     const session = resume
       ? {
           ...(await rpc(
             initialized.agentCapabilities?.sessionCapabilities?.resume
-              ? connection.resumeSession({ cwd, sessionId: resume.sessionId, mcpServers: [] })
+              ? connection.resumeSession({ cwd, sessionId: resume.sessionId, mcpServers })
               : initialized.agentCapabilities?.loadSession
-                ? connection.loadSession({ cwd, sessionId: resume.sessionId, mcpServers: [] })
+                ? connection.loadSession({ cwd, sessionId: resume.sessionId, mcpServers })
                 : Promise.reject(new Error("ACP session cannot be restored: agent does not support resume or load")),
           )),
           sessionId: resume.sessionId,
         }
-      : await rpc(connection.newSession({ cwd, mcpServers: [] }))
+      : await rpc(connection.newSession({ cwd, mcpServers }))
     signal.throwIfAborted()
     const sessionId = session.sessionId
     const peer = {
@@ -228,7 +232,9 @@ export async function discover(options: AcpOptions, directory: string, signal: A
   const name = options.name ?? options.id
   const turnBackend: TurnBackend = {
     command,
-    connect,
+    connect: (command, cwd, client, signal, resume, servers) =>
+      connect(command, cwd, client, signal, resume, false, servers),
+    opencodeTools: options.opencodeTools,
     loadTools: options.loadTools,
     resolve(available, ref) {
       const model = available.find((item) => item.providerID === providerID && item.id === ref.id)

@@ -48,6 +48,11 @@ const STALL: Duration = Duration::from_secs(30);
 const INTERRUPTED: &str = "Interrupted; nothing was changed";
 
 pub fn run(_context: &Context, args: &UpgradeArgs) -> error::Result<()> {
+    if option_env!("OPENCODE_NATIVE_NPM").is_some() {
+        bail!(
+            "Use your package manager to update opencode-patcher-native (npm install -g @me0wo/opencode-native@latest for global installs)"
+        );
+    }
     if let Some(sibling) = opencode_util::bundle::unified_server() {
         if args.check {
             let paths = Paths::from_env()?;
@@ -323,7 +328,9 @@ async fn download(url: &str, path: &Path) -> error::Result<String> {
 }
 
 fn get(url: &str) -> reqwest::RequestBuilder {
-    http_client().get(url).header(reqwest::header::USER_AGENT, format!("opencode-native/{VERSION}"))
+    let user_agent = option_env!("OPENCODE_BUILD_USER_AGENT")
+        .map_or_else(|| format!("opencode-native/{VERSION}"), str::to_owned);
+    http_client().get(url).header(reqwest::header::USER_AGENT, user_agent)
 }
 
 async fn send(request: reqwest::RequestBuilder) -> error::Result<reqwest::Response> {

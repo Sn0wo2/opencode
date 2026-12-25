@@ -474,6 +474,9 @@ pub(super) fn definitions() -> Vec<(&'static str, Value)> {
             tagged!(ComposerEdit, "An edit of the composer.", {
                 Set { text: string() } { },
                 Insert { text: string() } { },
+                Placeholder { text: string() } { session: string() },
+                Suggest { session: string(), text: string() } { },
+                Status { session: string(), text: string() } { },
                 Submit { } { },
             }),
         ),
@@ -626,7 +629,7 @@ pub(super) fn definitions() -> Vec<(&'static str, Value)> {
         ("PluginStatus", unit!(PluginStatus { Active, Inactive, Skipped, Failed, Pending, Declined })),
         (
             "Composer",
-            object!(Composer, "The composer on screen.", { text: string(), cursor: uint64(), focused: boolean() } { }),
+            object!(Composer, "The composer on screen.", { text: string(), cursor: uint64(), focused: boolean() } { session: string(), shell: boolean() }),
         ),
         (
             "Tab",

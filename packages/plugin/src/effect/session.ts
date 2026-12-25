@@ -52,6 +52,7 @@ export interface SessionCompactionResult {
 }
 
 export interface SessionCompaction extends SessionContext {
+  prompt?: string
   /** Set to use this compaction and skip the model request. */
   result?: SessionCompactionResult
 }

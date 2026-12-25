@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · 이 포크는 원본 프로젝트의 `dev` 브랜치를 따릅니다 · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | 설치 또는 업데이트 | 실행 |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | 네이티브 CLI (실험용, 서버 내장) | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [모델, 플러그인 및 LAN 설정 (EN)](README.md) · 공급자를 변경하면 저장된 컨텍스트 창에 남아 있는 메시지가 새 공급자에게 전송될 수 있습니다.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

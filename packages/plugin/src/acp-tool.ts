@@ -1,6 +1,5 @@
 import type { ToolCallUpdate } from "@agentclientprotocol/sdk"
-import type { TodoTool } from "../../tool/plugin/todo.js"
-import type { NormalizedTool, ToolAdapter } from "@opencode/plugin/turn"
+import type { NormalizedTool, ToolAdapter } from "./turn.js"
 
 // Unmapped ACP tools avoid colliding with OpenCode's built-in tool renderers.
 const builtinToolNames = new Set([
@@ -39,16 +38,18 @@ const kindNames: Record<string, string> = {
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-function todoStatus(status: unknown): TodoTool.Info["status"] {
+type Todo = { content: string; status: "pending" | "in_progress" | "completed" | "cancelled" }
+
+function todoStatus(status: unknown): Todo["status"] {
   if (status === "done" || status === "completed") return "completed"
   if (status === "in_progress") return "in_progress"
   if (status === "skipped" || status === "failed" || status === "cancelled") return "cancelled"
   return "pending"
 }
 
-export function parseTodos(items: unknown): TodoTool.Info[] | undefined {
+export function parseTodos(items: unknown): Todo[] | undefined {
   if (!Array.isArray(items)) return undefined
-  const todos: TodoTool.Info[] = []
+  const todos: Todo[] = []
   for (const item of items) {
     if (!isRecord(item)) continue
     const content = firstString(item, "title", "content")

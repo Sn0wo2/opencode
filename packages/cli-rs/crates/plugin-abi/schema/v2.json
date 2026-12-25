@@ -5921,6 +5921,51 @@
         {
           "type": "object",
           "properties": {
+            "text": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "type": {
+              "const": "placeholder"
+            }
+          },
+          "required": ["type", "text"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "suggest"
+            }
+          },
+          "required": ["type", "session", "text"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "status"
+            }
+          },
+          "required": ["type", "session", "text"]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "const": "submit"
             }
@@ -6648,6 +6693,12 @@
           "maximum": 18446744073709551615
         },
         "focused": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string"
+        },
+        "shell": {
           "type": "boolean"
         }
       },
