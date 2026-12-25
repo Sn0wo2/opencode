@@ -14,6 +14,10 @@ import { Variant } from "../../variant.js"
 import { ConfigIntegration } from "../integration.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
 
+// Integration transforms run before local config. Keep their original ACP discovery for
+// a later document that switches the same provider back to ACP in this fold.
+const integrationDiscovery = new WeakMap<Provider.Info, readonly Model.Info[]>()
+
 export const Plugin = define({
   id: "opencode.config.provider",
   effect: Effect.fn(function* (ctx) {
@@ -53,29 +57,60 @@ export const Plugin = define({
         ConfigProvider.Info,
         {
           readonly providerID: string
-          readonly models: ReadonlyMap<string, { readonly inherit: boolean; readonly base?: Model.Info }>
+          readonly models: ReadonlyMap<
+            string,
+            { readonly inherit: boolean; readonly base?: Model.Info; readonly acp: boolean }
+          >
         }
       >(),
     }
     yield* ctx.provider.transform((providers) => {
       const next: typeof sources.models = new Map()
       const canonicals = new Map<string, string>()
-      for (const [id, item] of configuredProviders(loaded.entries)) {
+      const configured = configuredProviders(loaded.entries)
+      const inventories = new Map<string, Set<string>>()
+      for (const [id, item] of configured) {
+        const record = providers.get(id)
+        let discovered = inventories.get(id)
+        if (!discovered && record?.turnBackend) {
+          discovered = new Set(
+            Array.from(record.models.values())
+              .filter((model) => !model.package)
+              .map((model) => model.id),
+          )
+          inventories.set(id, discovered)
+        }
+        const integrationCatalog = record && integrationDiscovery.get(record.provider)
         const providerID = id
         const { current, source, changed } = overlayProvider(providers, providerID, item, undefined, canonicals)
+        if (discovered && current?.provider.package === "" && integrationCatalog) {
+          for (const model of integrationCatalog) {
+            if (current.models.has(model.id)) continue
+            providers.models.update(providerID, model.id, (draft) => Object.assign(draft, structuredClone(model)))
+            discovered.add(model.id)
+          }
+        }
         const named = item.identity
         if (named)
           providers.update(providerID, (provider) => {
             provider.experimental = { ...provider.experimental, identity: named }
           })
-        const definitions = new Map<string, { readonly inherit: boolean; readonly base?: Model.Info }>()
+        const definitions = new Map<
+          string,
+          { readonly inherit: boolean; readonly base?: Model.Info; readonly acp: boolean }
+        >()
         for (const [id, config] of Object.entries(item.models ?? {})) {
           const base = source?.models.get(config.modelID ?? id) ?? source?.models.get(id)
           const inherit = changed || !current?.models.has(id)
+          const acp = source?.provider.id === providerID && base !== undefined && discovered?.has(base.id) === true
           // Bind the source at this point in the provider fold. Later source edits/removal
           // and its credential availability must not change an already-defined alias.
-          definitions.set(id, { inherit, base: base && structuredClone(base) })
+          definitions.set(id, { inherit, base: base && structuredClone(base), acp })
           if (!inherit) continue
+          if (discovered && base) {
+            if (acp) discovered.add(id)
+            else discovered.delete(id)
+          }
           providers.models.update(providerID, id, (model) => {
             if (base) Object.assign(model, structuredClone(base))
             if (item.package !== undefined) model.package = undefined
@@ -90,6 +125,12 @@ export const Plugin = define({
                 delete model.settings?.baseURL
               })
         next.set(item, { providerID, models: definitions })
+      }
+      // Use the final provider route. An intermediate API override may be undone
+      // by a later document; explicit model fields still apply on either route.
+      for (const [id, discovered] of inventories) {
+        if (!providers.get(id)?.provider.package) continue
+        for (const model of discovered) providers.models.remove(id, model)
       }
       for (const [item, definition] of next) {
         for (const [id, config] of Object.entries(item.models ?? {})) {
@@ -128,7 +169,9 @@ export const Plugin = define({
       for (const [item, definition] of sources.models) {
         const providerID = definition.providerID
         for (const [id, config] of Object.entries(item.models ?? {})) {
-          const source = definition.models.get(id)
+          const definitionSource = definition.models.get(id)
+          const providerPackage = models.provider.get(providerID)?.provider.package
+          const source = providerPackage && definitionSource?.acp ? undefined : definitionSource
           const existing = models.get(providerID, id)
           const hadVariants = (existing?.variants.length ?? 0) > 0
           const key = JSON.stringify([providerID, id])
@@ -216,7 +259,14 @@ function configuredProviders(entries: readonly Entry[]) {
  */
 export function integrate(providers: ProviderEditor, document: ConfigIntegration.Document) {
   for (const [providerID, item] of Object.entries(document.info.providers ?? {})) {
+    const record = providers.get(providerID)
+    const discovered =
+      record?.turnBackend && !record.provider.package
+        ? Array.from(record.models.values()).filter((model) => !model.package)
+        : []
     const { source } = overlayProvider(providers, providerID, item, document.integrationID)
+    const dropped = discovered.length > 0 && !!providers.get(providerID)?.provider.package
+    if (dropped) for (const model of discovered) providers.models.remove(providerID, model.id)
     // An integration lists the models it routes: each starts again from the catalog and takes the provider's
     // package and URL. Its models are complete here, so later model transforms and config apply on top.
     for (const [id, config] of Object.entries(item.models ?? {})) {
@@ -241,12 +291,15 @@ export function integrate(providers: ProviderEditor, document: ConfigIntegration
     }
     const configured = providers.get(providerID)
     // Bound to the connection so its providers disappear as soon as the account changes or signs out.
-    if (configured)
-      providers.add({
-        info: configured.provider,
-        models: Array.from(configured.models.values()),
-        sourceConnection: document.connection,
-      })
+    if (!configured) continue
+    providers.add({
+      info: configured.provider,
+      turnBackend: configured.turnBackend,
+      models: Array.from(configured.models.values()),
+      sourceConnection: document.connection,
+    })
+    const bound = dropped && providers.get(providerID)?.provider
+    if (bound) integrationDiscovery.set(bound, discovered)
   }
 }
 
@@ -264,7 +317,9 @@ function overlayProvider(
   const previousCanonical = canonicals?.get(providerID)
   const changed =
     nextCanonical !== undefined &&
-    (previousCanonical === undefined ? nextCanonical !== current?.provider.canonical : item.canonical !== previousCanonical)
+    (previousCanonical === undefined
+      ? nextCanonical !== current?.provider.canonical
+      : item.canonical !== previousCanonical)
   providers.update(providerID, (provider) => {
     if (changed && source && source.provider !== provider)
       Object.assign(provider, structuredClone(source.provider), {

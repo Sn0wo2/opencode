@@ -218,7 +218,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           }
         }
 
-        const model = models()?.[0]
+        // Model packages inherit the provider route; an omitted package is not a native override.
+        const model = models()?.find(
+          (item) => (item.package ?? providers()?.find((provider) => provider.id === item.providerID)?.package) !== "",
+        )
         if (!model) return undefined
         return {
           providerID: model.providerID,

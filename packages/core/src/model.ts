@@ -260,7 +260,10 @@ const layer = Layer.effect(
               byType ??= new Map()
               const hit = byType.get(type)
               if (hit) return hit
-              const resolved = resolveTypeDefault(providerID, provider, models.values(), type)
+              const resolved =
+                type === "chat" && provider?.package === "" && current.records.get(providerID)?.turnBackend
+                  ? { package: "" }
+                  : resolveTypeDefault(providerID, provider, models.values(), type)
               byType.set(type, resolved)
               return resolved
             }
@@ -388,7 +391,7 @@ const layer = Layer.effect(
         const enabled = (selected: { providerID: string; modelID: string } | undefined) => {
           const model =
             selected && value.byProvider.get(Provider.ID.make(selected.providerID))?.get(ID.make(selected.modelID))
-          return model?.enabled ? model : undefined
+          return model?.enabled && model.package !== "" ? model : undefined
         }
         const configured = enabled(value.data.defaultModel)
         if (configured) return configured
@@ -403,7 +406,7 @@ const layer = Layer.effect(
           .pipe(Effect.orDie)
         return (
           enabled(recent?.model ? { providerID: recent.model.providerID, modelID: recent.model.id } : undefined) ??
-          value.available.find(supportsText)
+          value.available.find((model) => model.package !== "" && supportsText(model))
         )
       }),
       small: Effect.fn("Model.small")(function* (providerID) {
@@ -434,11 +437,12 @@ export const node = makeLocationNode({
 const PREFERRED_FREE = ["big-pickle", "deepseek-v4.1-flash-free", "muse-spark-1.3-contributor-free"]
 
 function preferFree(models: Info[]) {
-  const freeOnly = models.every(
+  const native = models.filter((model) => model.package !== "")
+  const freeOnly = native.every(
     (model) => model.providerID === Provider.ID.opencode && !model.cost.some((cost) => cost.input > 0),
   )
   if (!freeOnly) return models
-  const picks = PREFERRED_FREE.flatMap((id) => models.find((model) => model.id === id) ?? [])
+  const picks = PREFERRED_FREE.flatMap((id) => native.find((model) => model.id === id) ?? [])
   return [...picks, ...models.filter((model) => !picks.includes(model))]
 }
 

@@ -655,6 +655,14 @@ export const layer = Layer.effect(
       }
     })
     const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
+      const backend = selected.package ? undefined : yield* providers.turnBackend(selected.providerID)
+      if (backend)
+        return yield* new ModelConfigurationError({
+          providerID: selected.providerID,
+          modelID: selected.id,
+          package: "",
+          detail: `${backend.name} is only available for direct top-level session turns`,
+        })
       const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant)
       // AI SDK packages read their own environment, so they keep their settings.
       const model = yield* fromCatalogModel(

@@ -48,6 +48,7 @@ export function host(overrides: Overrides = {}): Plugin.Context {
       hook: () => Effect.die("unused aisdk.hook"),
     },
     provider: overrides.provider ?? {
+      acp: () => Effect.die("unused provider.acp"),
       list: () => Effect.die("unused provider.list"),
       get: () => Effect.die("unused provider.get"),
       transform: () => Effect.die("unused provider.transform"),
@@ -268,6 +269,7 @@ export function agentHost(agent: Agent.Interface): Plugin.Context["agent"] {
 
 export function providerHost(providers: Provider.Interface): Plugin.Context["provider"] {
   return {
+    acp: () => Effect.die("unused provider.acp"),
     list: () => providers.available().pipe(Effect.map(located)),
     get: (input) =>
       providers
@@ -301,6 +303,7 @@ export function providerHost(providers: Provider.Interface): Plugin.Context["pro
 
 /** Empty catalog for hosts that only need provider lookups to fall back. */
 export const noProviders: Plugin.Context["provider"] = {
+  acp: () => Effect.die("unused provider.acp"),
   list: () => Effect.succeed(located([])),
   get: () => Effect.die("unused provider.get"),
   transform: () => Effect.die("unused provider.transform"),

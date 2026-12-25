@@ -465,6 +465,7 @@ export function fromPromise(plugin: Plugin) {
           provider: {
             list: adaptApiMethod(ProviderEndpoints["provider.list"], host.provider.list),
             get: adaptApiMethod(ProviderEndpoints["provider.get"], host.provider.get),
+            acp: (options) => register(host.provider.acp(options)),
             transform: transform(host.provider),
             reload: () => run(host.provider.reload()),
           },

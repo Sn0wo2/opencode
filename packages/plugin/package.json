@@ -35,6 +35,7 @@
     "gui-experimental"
   ],
   "dependencies": {
+    "@agentclientprotocol/sdk": "1.6.0",
     "@ai-sdk/provider": "3.0.19",
     "@opencode/ai": "workspace:*",
     "@opencode/client": "workspace:*",

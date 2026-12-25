@@ -8,6 +8,7 @@ import type { Event } from "@opencode/schema/event"
 import { ServerConfig } from "@opencode/schema/mcp"
 import { App } from "../app.js"
 import { Clock, Effect, Schema, Stream } from "effect"
+import { discover } from "#acp-connection"
 import { Agent } from "../agent.js"
 import { Artifact } from "../artifact.js"
 import { AISDK } from "../aisdk.js"
@@ -233,6 +234,12 @@ export const makeFactory = Effect.fn("PluginHost.makeFactory")(function* (plugin
             ),
         ),
       reload: providers.reload,
+      acp: (options) =>
+        Effect.gen(function* () {
+          if (!environment.local) return yield* Effect.die(new Error("ACP requires a local environment"))
+          const transform = yield* Effect.promise((signal) => discover(options, location.directory, signal))
+          return yield* providers.transform(transform)
+        }),
       transform: (callback) =>
         providers.transform((editor) => {
           callback({

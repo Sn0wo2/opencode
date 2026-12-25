@@ -1,5 +1,7 @@
 export * as Provider from "./provider.js"
 
+import type { TurnBackend } from "@opencode/plugin/turn"
+
 import { Context, Effect, Layer, Option, Schema, Stream, Struct } from "effect"
 import { Provider } from "@opencode/schema/provider"
 import { Model } from "@opencode/schema/model"
@@ -170,8 +172,11 @@ export type MutableInfo = DeepMutable<Info>
 
 export { Event } from "@opencode/schema/provider"
 
+export type Backend = TurnBackend & { readonly id: ID; readonly name: string }
+
 /** Provider metadata owns its drafts; model definitions remain immutable inputs. */
 export type Definition = {
+  readonly turnBackend?: Backend
   readonly provider: Info
   readonly models: ReadonlyMap<Model.ID, Model.Info>
   readonly sourceConnection?: IntegrationConnection.Info
@@ -182,6 +187,7 @@ export interface Editor {
   readonly get: (providerID: ID) => Definition | undefined
   readonly add: (definition: {
     readonly info: Info
+    readonly turnBackend?: TurnBackend
     readonly models: readonly Model.Info[]
     readonly sourceConnection?: IntegrationConnection.Info
   }) => void
@@ -206,6 +212,7 @@ export interface Interface extends State.Transformable<Editor> {
   readonly available: () => Effect.Effect<readonly Info[]>
   /** Internal definition/access snapshot; raw model inventories never cross the HTTP API. */
   readonly snapshot: () => Effect.Effect<Snapshot>
+  readonly turnBackend: (id: ID, modelPackage?: string) => Effect.Effect<Backend | undefined>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Provider") {}
@@ -236,6 +243,7 @@ const layer = Layer.effect(
       Map<
         ID,
         {
+          turnBackend?: Backend
           provider: MutableInfo
           models: ReadonlyMap<Model.ID, Model.Info>
           sourceConnection?: IntegrationConnection.Info
@@ -272,6 +280,11 @@ const layer = Layer.effect(
               provider: structuredClone(definition.info) as MutableInfo,
               models: index(definition.info.id, definition.models),
               sourceConnection: definition.sourceConnection,
+              turnBackend: definition.turnBackend && {
+                ...definition.turnBackend,
+                id: definition.info.id,
+                name: definition.info.name,
+              },
             })
           },
           update: (id, update) => {
@@ -395,6 +408,14 @@ const layer = Layer.effect(
       Effect.forkScoped({ startImmediately: true }),
     )
     return Service.of({
+      turnBackend: (id, modelPackage) =>
+        modelPackage
+          ? Effect.undefined
+          : Effect.sync(() => {
+              const record = state.get().get(id)
+              if (record?.provider.package === "" && record.provider.activation !== "disabled")
+                return record.turnBackend
+            }),
       transform: state.transform,
       reload: state.reload,
       get: Effect.fn("Provider.get")((id) => Effect.sync(() => freeze(state.get().get(id)?.provider, true))),
