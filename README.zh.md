@@ -14,6 +14,21 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo 维护的 OpenCode 分支](https://github.com/Sn0wo2/opencode)** 跟随上游 `dev`. 支持 Linux, macOS 和 Windows 的 x64 与 ARM64 架构. 任选一个 CLI 安装
+>
+> | CLI | 安装或更新 | 启动 |
+> | --- | --- | --- |
+> | JavaScript 版 (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | 原生版 (实验性, 内置服务器) | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> - 插件可以注册 **ACP 代理**. 使用 Antigravity 时, 先在本机登录 `agy`, 再将 `experimental.antigravity` 设为 `true`
+> - 用 `variant` 指定默认模型变体, 或在 JavaScript CLI 中用 `--variant` 临时指定. `goal.model`, `goal.variant` 和 `goal.prompt` 控制 `/goal` 的审核模型, 变体和提示词
+> - Node.js 可直接加载 **TypeScript 插件**. 在 [oc-btw](https://github.com/Sn0wo2/oc-btw) 的选项中设置 `/btw` 的 `prompt`, `model`, `variant` 和 `history`
+> - [oc-idle-compaction](https://github.com/Sn0wo2/oc-idle-compaction) 负责空闲压缩, 提供 `/idle-compact`, 用 `agents.compaction.system` 自定义摘要提示词. ACP 代理使用独立的摘要指令
+> - 需要**局域网配对**时, 将 `hostname` 设为 `0.0.0.0` 或 `::`. 本机客户端仍通过回环地址连接
+> - **原生压缩**不使用摘要提示词. `agents.compaction.model` 可指定同一供应商的其他模型. 切换模型, 账号或供应商时可能复用已保存的上下文窗口. **新供应商可能收到窗口内保留的消息**, 即使它最终拒绝回放
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

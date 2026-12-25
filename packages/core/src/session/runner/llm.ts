@@ -468,6 +468,10 @@ const layer = Layer.effect(
                         backend,
                         cwd: target.cwd,
                         onContextLimit: target.onContextLimit,
+                        tools:
+                          backend.opencodeTools && selected.tools.codeModeCatalog && flags.current().full_codemode.enabled
+                            ? selected.tools
+                            : undefined,
                         instructions: acpInstructions,
                         agentSystem: selected.agent.info.system,
                         ...batch,
@@ -635,6 +639,21 @@ const layer = Layer.effect(
             Effect.flatMap(retryAttempt === undefined ? loadContext : context.load),
           ))
         initial = undefined
+        const checkpoint = checked.messages[0]
+        if (
+          checkpoint &&
+          SessionHistory.isNativeCompaction(checkpoint) &&
+          checkpoint.model?.providerID !== checked.model.ref.providerID
+        ) {
+          const api = checked.model.model.api.name
+          if (api !== "responses" && api !== "messages")
+            return yield* new StepFailedError({
+              error: {
+                type: "provider.unsupported-operation",
+                message: `Cannot replay native compaction on ${checked.model.ref.providerID}/${api}. Switch to a compatible provider. Original history was not sent.`,
+              },
+            })
+        }
         const checkedEstimate = SessionCompaction.estimatePrompt(checked)
         const compacted = yield* compaction.compact({ reason: "auto", context: checked, estimate: checkedEstimate })
         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })

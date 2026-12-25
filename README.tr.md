@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · Bu çatal ana projenin `dev` dalını izler · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | Kur veya güncelle | Çalıştır |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | Yerleşik sunuculu deneysel yerel CLI | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [Model, eklenti ve yerel ağ ayarları (EN)](README.md) · Sağlayıcı değiştiğinde yeni sağlayıcı, kayıtlı bağlam penceresindeki iletileri alabilir.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

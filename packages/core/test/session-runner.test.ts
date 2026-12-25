@@ -1958,12 +1958,25 @@ describe("SessionRunnerLLM", () => {
 
       const original = s.currentModel
       s.currentModel = languageModel({ ...original, id: "different-deployment" })
+      yield* s.session.prompt({ sessionID: forked.id, text: "New deployment", resume: false })
+      yield* s.session.resume(forked.id)
+      expect(s.requests.at(-1)?.messages[0]).toEqual(replacement[0])
+      s.currentModel = openai().model("different-deployment")
       yield* s.session.prompt({ sessionID: forked.id, text: "Switched fork", resume: false })
       yield* s.session.resume(forked.id)
-      expect(s.requests.at(-1)?.messages[0]?.content).toEqual([TextPart.make("Original request")])
+      expect(s.requests.at(-1)?.messages[0]).toEqual(
+        Message.assistant(CompactionPart.make({ provider: s.currentModel.provider, encrypted: "checkpoint" })),
+      )
       expect(s.requests.at(-1)?.messages.filter((message) => message.role === "system")).toEqual([
         Message.system("Newest instructions"),
       ])
+      const sent = s.requests.length
+      s.currentModel = languageModel({ ...original, provider: "other" })
+      yield* s.session.prompt({ sessionID: forked.id, text: "Unsupported route", resume: false })
+      expect(yield* Effect.flip(s.session.resume(forked.id))).toMatchObject({
+        error: { type: "provider.unsupported-operation" },
+      })
+      expect(s.requests).toHaveLength(sent)
       s.currentModel = original
 
       yield* s.bus.publish(SessionEvent.RevertEvent.Committed, { sessionID, to: checkpoint.id })

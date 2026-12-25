@@ -37,6 +37,7 @@ import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
+import { SessionVariant } from "./variant.js"
 
 export type Settings = {
   auto: boolean
@@ -286,15 +287,16 @@ export const layer = Layer.effect(
       buffer: Settings["buffer"],
       native: boolean,
     ) {
-      const agent = native ? undefined : yield* agents.get(Agent.ID.make("compaction"))
+      const agent = SessionVariant.agent(yield* agents.get(Agent.ID.make("compaction")), context.model.ref)
       const model =
         (agent?.model &&
+          (!native || agent.model.providerID === context.model.ref.providerID) &&
           (yield* models
             .resolve({ ...context.session, model: agent.model }, catalog.available, {
               kind: "compaction",
               agent: agent.id,
             })
-            .pipe(Effect.orElseSucceed(() => undefined)))) ??
+            .pipe(Effect.orElseSucceed(() => undefined)))) ||
         context.model
       const ceiling = calculateCeiling(model.limit, buffer)
       // An unknown window never triggers auto compaction, but the compaction request still needs a size to aim for.
@@ -338,9 +340,7 @@ export const layer = Layer.effect(
           : summarize(selected, budget, settings.keep)
       return yield* compaction.pipe(
         Effect.matchEffect({
-          // A window replays only on the model it is stamped with. One a hook supplied for a summary was not written by
-          // the compaction agent's model, so it belongs to the session's model.
-          onSuccess: (result) => publish(result.native === undefined ? selected : trigger, result),
+          onSuccess: (result) => publish(native || result.native === undefined ? selected : trigger, result),
           onFailure: (failure) => publish(selected, failure),
         }),
       )
@@ -518,11 +518,12 @@ export const layer = Layer.effect(
       // A background summary covers all of its messages; what follows them is kept when it is swapped in.
       const keepID = background ? undefined : split.keepID
 
+      const prepared = yield* prepare(context, messages, budget)
+      const custom = prepared.event.prompt
       const previous = previousCompaction(messages)
-      const prompt = buildPrompt(previous !== undefined, previous?.summary.includes(LEGACY_HEADING) ?? false)
+      const prompt = custom ?? buildPrompt(previous !== undefined, previous?.summary.includes(LEGACY_HEADING) ?? false)
       const headings = SUMMARY_TEMPLATE.split("\n").filter((line) => line.startsWith("##"))
       const filled = (text: string) => text.split("\n").some((line) => headings.includes(line.trim()))
-      const prepared = yield* prepare(context, messages, budget)
       // Size the unchanged request with the number that decided to compact: the last response's count plus an
       // estimate of what came after it. Characters overstate a conversation whose old reasoning the provider drops.
       // A hook can still make this request larger than that count; the provider then rejects it and it is resent as
@@ -539,7 +540,11 @@ export const layer = Layer.effect(
             size && { ...size, estimated: size.estimated + Token.estimate(prompt) },
           )
           const reply = yield* stream(context, prompted, prepared, background)
-          if (filled(reply.text)) return reply
+          if (custom === undefined ? filled(reply.text) : reply.text.trim()) return reply
+          if (custom !== undefined)
+            return yield* Effect.fail<Failure>({
+              error: { type: "compaction.failed", message: "Compaction produced no summary" },
+            })
 
           const nudged = fitOutput(
             { ...prompted, messages: [...prompted.messages, Message.user(NUDGE)] },
@@ -558,7 +563,7 @@ export const layer = Layer.effect(
           })
         })
 
-      const overhead = Token.estimate(prompt) + Token.estimate(NUDGE)
+      const overhead = Token.estimate(prompt) + (custom === undefined ? Token.estimate(NUDGE) : 0)
       // Automatic compaction starts past the ceiling, so the whole conversation is sent unchanged while the window can
       // still fit the summary. Below that, the history before the tail is sent instead, as before: unchanged when it fits,
       // which still reuses the cache for that shorter prefix, and as text otherwise. Dropping exchanges to make room
@@ -596,8 +601,7 @@ export const layer = Layer.effect(
      *
      *   [U U][item][new messages…]
      *
-     * window = the previous compaction and everything since. item = one encrypted compaction item, which only
-     * replays on the model that made it. U = a user message or automation task.
+     * window = the previous compaction and everything since. item = one encrypted compaction item. U = a user message or automation task.
      */
     const compactNatively = Effect.fnUntraced(function* (
       trigger: Trigger,
@@ -608,7 +612,16 @@ export const layer = Layer.effect(
       if (!context.messages.some(SessionRecentText.messageToText)) return yield* Effect.fail(NOTHING_TO_COMPACT)
       const unsupported = (message: string) =>
         Effect.fail<Failure>({ error: { type: "provider.unsupported-operation", message } })
-      const prepared = yield* prepare(context, context.messages, budget, "session")
+      const { ref } = context.model
+      const messages = context.messages.map((message) => {
+        if (
+          message.type !== "assistant" ||
+          (message.model.providerID === ref.providerID && message.model.id === ref.id)
+        )
+          return message
+        return { ...message, content: message.content.filter((part) => part.type !== "reasoning") }
+      })
+      const prepared = yield* prepare(context, messages, budget, "session")
 
       const toResult = (window: ReadonlyArray<Message>, usage: Usage | undefined) =>
         spend(context.session.id, usage && SessionUsage.record(usage, context.model.cost)).pipe(

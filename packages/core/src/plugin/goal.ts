@@ -7,6 +7,8 @@ import { Goal } from "@opencode/schema/goal"
 import { isExactRootFallback } from "@opencode/util/session-title-fallback"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { Cause, Clock, Context, DateTime, Duration, Effect, FiberMap, Layer, Option, Schema, Stream } from "effect"
+import { Config } from "../config.js"
+import { ConfigModel } from "@opencode/schema/config/model"
 import { Database } from "../database/database.js"
 import { KeyedMutex } from "../effect/keyed-mutex.js"
 import { KV } from "../kv.js"
@@ -62,6 +64,7 @@ export const Plugin = define({
     const database = yield* Database.Service
     const context = yield* SessionContext.Service
     const locks = yield* Locks
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(Config.Service))
 
     const read = Effect.fn("GoalPlugin.read")(function* (sessionID: string) {
       return Option.getOrUndefined(decodeState(yield* ctx.storage.get(PREFIX + sessionID)))
@@ -158,7 +161,8 @@ export const Plugin = define({
       shells: ReadonlyArray<string>,
       users: string[] | undefined,
     ) {
-      const prompt = render(JUDGE, {
+      const settings = config ? Config.latest(yield* config.entries(), "goal") : undefined
+      const prompt = render(settings?.prompt ?? JUDGE, {
         objective: escape(goal.objective),
         background:
           shells.length === 0
@@ -179,7 +183,12 @@ export const Plugin = define({
         wait:
           shells.length === 0 ? "" : '{"verdict":"wait","reason":"<the running shell whose result the goal needs>"}\n',
       })
-      const attempt = ctx.session.generate({ sessionID, prompt }).pipe(
+      const experimental = settings?.model
+        ? { model: ConfigModel.ref(settings.model, settings.variant) }
+        : settings?.variant !== undefined
+          ? { variant: settings.variant }
+          : undefined
+      const attempt = ctx.session.generate({ sessionID, prompt, experimental }).pipe(
         Effect.map((result) => {
           const verdict = parseVerdict(result.text)
           if (verdict?.verdict === "paused" && !users) return undefined

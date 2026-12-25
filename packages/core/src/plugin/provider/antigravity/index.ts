@@ -3,6 +3,8 @@ import { Effect } from "effect"
 import { register } from "#acp-connection"
 import { Environment } from "../../../environment/index.js"
 import { Flag } from "../../../flag.js"
+import { fileDiff } from "../../../tool/plugin/file-diff.js"
+import { TodoTool } from "../../../tool/plugin/todo.js"
 import { which } from "../../../util/which.js"
 
 export const AntigravityPlugin = define({
@@ -12,7 +14,7 @@ export const AntigravityPlugin = define({
     yield* register(
       ctx,
       () => Boolean(which("agy")),
-      async () => (await import("./tools.js")).antigravityTools,
+      async () => (await import("@opencode/plugin/antigravity/tools")).antigravityTools(fileDiff, TodoTool),
     )
   }),
 })

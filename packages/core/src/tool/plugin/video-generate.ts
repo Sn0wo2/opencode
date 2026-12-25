@@ -15,6 +15,7 @@ import { FileAccess } from "../../file-access.js"
 import { BlobStore } from "../../blob-store.js"
 import { Job } from "../../job.js"
 import { Model } from "../../model.js"
+import { ModelResolver } from "../../model-resolver.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { SessionMessage } from "../../session/message.js"
@@ -76,6 +77,9 @@ export const Input = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({
     description:
       'NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look it up with the models tool using type: "video", filtering to your own provider first.',
+  }),
+  variant: Schema.optionalKey(Model.VariantID).annotate({
+    description: "Variant of the selected or inherited video model. Only set this when the user asks for a variant.",
   }),
   path: Schema.optionalKey(Schema.String).annotate({
     description:
@@ -241,14 +245,13 @@ export const Plugin = {
     const resolveModel = Effect.fn("VideoGenerateTool.resolveModel")(function* (
       input: string | undefined,
       sessionID: SessionSchema.ID,
+      defaults: ReturnType<typeof videoGenerate>,
     ) {
       const available = yield* models.available(["video"])
       return yield* MediaModel.resolveModel(input, available, {
         kind: "video",
         // A configured default that isn't available falls back to the automatic pick.
-        configured: config
-          .entries()
-          .pipe(Effect.map((entries) => MediaModel.configuredModel(videoGenerate(entries)))),
+        configured: Effect.succeed(MediaModel.configuredModel(defaults)),
         providerID: ctx.session.get({ sessionID }).pipe(Effect.map((session) => session.model?.providerID)),
       })
     })
@@ -317,16 +320,30 @@ export const Plugin = {
           output: Output,
           execute: (input, context) =>
             Effect.gen(function* () {
-              const resolved = yield* resolveModel(input.model, context.sessionID)
+              const defaults = videoGenerate(yield* config.entries())
+              const resolved = yield* resolveModel(input.model, context.sessionID, defaults)
               const model = resolved.model
-              const variant = resolved.variant
+              const matched =
+                typeof defaults === "object" &&
+                defaults.model?.providerID === model.providerID &&
+                defaults.model.model === model.id
+              const variant =
+                input.variant ??
+                resolved.variant ??
+                (input.model === undefined && typeof defaults === "object" && (!defaults.model || matched)
+                  ? (defaults.model?.variant ?? defaults.variant)
+                  : undefined)
+              if (variant !== resolved.variant)
+                yield* ModelResolver.withVariant(model, variant).pipe(
+                  Effect.mapError((error) => new ToolFailure({ message: error.message, error })),
+                )
               const ref = `${model.providerID}/${model.id}${variant ? `#${variant}` : ""}`
               if (input.aspect !== undefined && !Schema.is(VideoAspectRatio)(input.aspect))
                 return yield* new ToolFailure({
                   message: `Invalid aspect "${input.aspect}". Use "width:height", such as "16:9", or "auto".`,
                 })
               const aspect = input.aspect
-              const duration = input.duration ?? configuredDuration(yield* config.entries(), model)
+              const duration = input.duration ?? (matched ? defaults.duration : undefined)
               const target = input.path ? yield* access.resolve({ path: input.path, kind: "file" }) : undefined
               const base = target ? FileAccess.parent(target) : undefined
               const sibling =
@@ -486,15 +503,6 @@ function videoGenerate(entries: readonly Entry[]) {
   return entries.findLast(
     (entry): entry is Document => entry.type === "document" && entry.info.experimental?.video_generate !== undefined,
   )?.info.experimental?.video_generate
-}
-
-// The default length only goes with the configured model, so a fallback or agent-picked model with a shorter limit
-// never gets a duration it would reject.
-function configuredDuration(entries: readonly Entry[], model: { providerID: string; id: string }) {
-  const value = videoGenerate(entries)
-  if (typeof value !== "object" || value.model === undefined) return undefined
-  if (value.model.providerID !== model.providerID || value.model.model !== model.id) return undefined
-  return value.duration
 }
 
 function urlType(url: string) {

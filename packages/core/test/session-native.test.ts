@@ -255,24 +255,24 @@ it.effect(
           Message.system("newest instructions"),
           expect.objectContaining({ role: "user", content: [TextPart.make("continue")] }),
         ])
-        for (const incompatible of [
-          "local" as const,
-          { ref: { ...model.ref, id: Model.ID.make("other") } },
-          { ref: { ...model.ref, providerID: Provider.ID.make("other") } },
+        for (const ref of [
+          { ...model.ref, id: Model.ID.make("other") },
+          { ...model.ref, providerID: Provider.ID.make("other") },
         ]) {
-          const expanded = yield* s.load(incompatible)
-          expect(Instructions.join(expanded.initial)).toBe("changed instructions")
-          expect(
-            toLLMMessages(
-              expanded.entries.map((entry) => entry.message),
-              model.ref,
-            ).map((message) => message.content),
-          ).toEqual([
-            [TextPart.make("original request")],
-            [TextPart.make("newest instructions")],
-            [TextPart.make("continue")],
-          ])
+          expect((yield* s.load({ ref })).entries).toEqual(replayed.entries)
         }
+        const expanded = yield* s.load("local")
+        expect(Instructions.join(expanded.initial)).toBe("changed instructions")
+        expect(
+          toLLMMessages(
+            expanded.entries.map((entry) => entry.message),
+            model.ref,
+          ).map((message) => message.content),
+        ).toEqual([
+          [TextPart.make("original request")],
+          [TextPart.make("newest instructions")],
+          [TextPart.make("continue")],
+        ])
         const preview = yield* SessionHistory.preview(s.db, sessionID, s.instructions, target)
         expect(Instructions.join(preview.initial)).toBe("changed instructions")
         expect(preview.messages).toEqual(replayed.entries.map((entry) => entry.message))
@@ -308,7 +308,7 @@ it.effect(
     }),
 )
 
-it.effect("falls back to an earlier compatible native or local checkpoint", () =>
+it.effect("replays the latest native checkpoint across providers and keeps local history available", () =>
   Effect.gen(function* () {
     const s = yield* setup
     yield* s.prepare
@@ -321,13 +321,13 @@ it.effect("falls back to an earlier compatible native or local checkpoint", () =
     yield* s.prompt("after native")
     s.state.value = "new native baseline"
     yield* s.prepare
-    yield* s.compact(native, { ...model.ref, id: Model.ID.make("other") })
+    yield* s.compact(native, { ...model.ref, providerID: Provider.ID.make("other") })
     s.state.value = "post-epoch update"
     yield* s.prepare
     const replayed = yield* s.load(target)
     expect(Instructions.join(replayed.initial)).toBe("new native baseline")
-    expect(replayed.entries.map((entry) => entry.message.type)).toEqual(["compaction", "user", "system"])
-    expect(replayed.entries[0]?.message).toMatchObject({ native, model: model.ref })
+    expect(replayed.entries.map((entry) => entry.message.type)).toEqual(["compaction", "system"])
+    expect(replayed.entries[0]?.message).toMatchObject({ native, model: { providerID: "other" } })
     expect(
       toLLMMessages(
         replayed.entries.map((entry) => entry.message),
@@ -341,7 +341,7 @@ it.effect("falls back to an earlier compatible native or local checkpoint", () =
   }),
 )
 
-it.effect("replays a native window only to the credential that recorded it", () =>
+it.effect("replays a native window across credentials on the same provider", () =>
   Effect.gen(function* () {
     const s = yield* setup
     const recorded = Credential.ID.make("cred_recorded")
@@ -356,7 +356,7 @@ it.effect("replays a native window only to the credential that recorded it", () 
     expect(yield* replays(recorded)).toBe(true)
     // A request served by an environment key.
     expect(yield* replays()).toBe(true)
-    expect(yield* replays(other)).toBe(false)
+    expect(yield* replays(other)).toBe(true)
 
     // A window recorded before credentials were.
     yield* s.compact(native)

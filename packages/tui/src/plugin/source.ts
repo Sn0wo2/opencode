@@ -1,1 +1,1 @@
-export { createPluginSources } from "@opencode/plugin/source"
+export { createPluginSources, readStaticSource } from "@opencode/plugin/source"

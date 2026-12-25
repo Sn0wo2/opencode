@@ -131,6 +131,18 @@ export const replay = (input: History) => {
     messages: input.messages.flatMap((message) =>
       toLLMMessages([message], input.model.ref, metadataKey, input.attachmentPaths, input.model.credentialID).map(
         (item): SessionHookMessage.RequestMessage => {
+          if (
+            message.type === "compaction" &&
+            message.status === "completed" &&
+            item.role === "assistant" &&
+            message.model?.providerID !== input.model.ref.providerID
+          ) {
+            const provider = input.model.model.provider
+            item = Message.make({
+              ...item,
+              content: item.content.map((part) => (part.type === "compaction" ? { ...part, provider } : part)),
+            })
+          }
           const next =
             message.metadata === undefined || item.id !== message.id ? item : { ...item, metadata: message.metadata }
           if (message.type === "user" && message.files?.length) SessionProjectFallback.attachFiles(next, message.files)

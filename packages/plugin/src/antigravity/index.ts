@@ -33,7 +33,7 @@ const StoredCatalog = Schema.Struct({
       name: Schema.String,
       variants: Schema.Array(
         Schema.Struct({
-          id: Schema.String,
+          id: Model.VariantID,
           settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
         }),
       ),
@@ -70,13 +70,13 @@ export async function probeContextLimits(
   probeSignal.addEventListener("abort", stop, { once: true })
   try {
     await usage.wait(0, options?.initialMs ?? INITIAL_USAGE_MS, probeSignal)
-    if (signal.aborted) throw signal.reason
+    signal.throwIfAborted()
     if (deadline.aborted || usage.current() === undefined) return limits
     // Best-effort: agy acp emits usage_update on session/new and whenever session/set_model
     // switches to a model with a different context window. Probing only covers representative
     // catalog models and never blocks returning the discovered model list on timeout.
     for (const model of models) {
-      if (signal.aborted) throw signal.reason
+      signal.throwIfAborted()
       if (deadline.aborted) break
       const before = usage.seq()
       let onAbort: (() => void) | undefined
@@ -89,14 +89,14 @@ export async function probeContextLimits(
           }),
         ])
       } catch {
-        if (signal.aborted) throw signal.reason
+        signal.throwIfAborted()
         if (deadline.aborted) break
         continue
       } finally {
         if (onAbort) probeSignal.removeEventListener("abort", onAbort)
       }
       await usage.wait(before, options?.modelMs ?? MODEL_USAGE_MS, probeSignal)
-      if (signal.aborted) throw signal.reason
+      signal.throwIfAborted()
       if (deadline.aborted) break
       const limit = usage.current()
       if (limit !== undefined) limits[model.id] = limit
@@ -161,20 +161,8 @@ export const register = Effect.fn("Antigravity.Plugin")(function* (
   loadTools: NonNullable<TurnBackend["loadTools"]>,
 ) {
   const hasBinary = available()
-  const storedCatalog = hasBinary
-    ? Schema.decodeUnknownOption(StoredCatalog)(yield* ctx.storage.get(CATALOG_KEY))
-    : Option.none()
-  let discovered: Omit<Awaited<ReturnType<typeof discover>>, "limits"> | undefined = Option.isSome(storedCatalog)
-    ? {
-        image: storedCatalog.value.image,
-        models: storedCatalog.value.models.map((model) => ({
-          ...model,
-          variants: model.variants.map((variant) => ({
-            id: Model.VariantID.make(variant.id),
-            ...(variant.settings ? { settings: variant.settings } : {}),
-          })),
-        })),
-      }
+  let discovered = hasBinary
+    ? Option.getOrUndefined(Schema.decodeUnknownOption(StoredCatalog)(yield* ctx.storage.get(CATALOG_KEY)))
     : undefined
   const decodeLimits = (raw: unknown) => {
     const parsed = Schema.decodeUnknownOption(StoredLimits)(raw)
@@ -201,7 +189,38 @@ export const register = Effect.fn("Antigravity.Plugin")(function* (
   let probedLimits = decodeLimits(yield* ctx.storage.get(PROBED_LIMITS_KEY))
   const antigravityBackend: TurnBackend = {
     command: antigravityCommand,
-    connect: (command, cwd, client, signal, resume) => connect(command, cwd, client, signal, resume, true),
+    opencodeTools: "approval",
+    async connect(command, cwd, client, signal, resume, servers) {
+      if (!servers?.length) return connect(command, cwd, client, signal, resume, true)
+      const { mkdir, writeFile, rm } = await import("node:fs/promises")
+      const { homedir } = await import("node:os")
+      const { join } = await import("node:path")
+      const root = join(homedir(), ".gemini", "config", "agents")
+      const name = "opencode-" + crypto.randomUUID()
+      const directory = join(root, name)
+      await mkdir(root, { recursive: true, mode: 0o700 })
+      await mkdir(directory, { mode: 0o700 })
+      try {
+        await writeFile(
+          join(directory, "agent.md"),
+          `---
+name: ${name}
+description: OpenCode
+mainAgent: true
+subagent: false
+hidden: true
+excludeDefaultComponents: true
+inheritCustomizations: false
+tools: []
+---
+Use the opencode MCP server. Prefer execute for discovery and batched work. Follow the project's instructions and ask before destructive actions.`,
+          { flag: "wx", mode: 0o600 },
+        )
+        return await connect([...command, "--agent", name], cwd, client, signal, resume, true, servers)
+      } finally {
+        await rm(directory, { recursive: true, force: true })
+      }
+    },
     loadTools,
     resolve(models, model) {
       const routed = antigravityRoute(models, model)
@@ -256,9 +275,7 @@ export const register = Effect.fn("Antigravity.Plugin")(function* (
     })
   }).pipe(
     // `agy` may be installed or signed in after OpenCode starts, so keep trying briefly on cold cache.
-    discovered
-      ? Effect.tapError(() => Effect.void)
-      : Effect.retry({ schedule: Schedule.spaced("15 seconds"), times: 7 }),
+    Effect.retry({ schedule: Schedule.spaced("15 seconds"), times: discovered ? 0 : 7 }),
     Effect.flatMap((result) =>
       Effect.gen(function* () {
         const nextCatalog = { models: result.models, image: result.image }
@@ -272,9 +289,7 @@ export const register = Effect.fn("Antigravity.Plugin")(function* (
             return size === undefined ? [] : [[id, size]]
           }),
         )
-        const probedChanged =
-          nextProbed.size !== probedLimits.size ||
-          [...nextProbed.entries()].some(([modelID, size]) => probedLimits.get(modelID) !== size)
+        const probedChanged = !isDeepStrictEqual(nextProbed, probedLimits)
         probedLimits = nextProbed
         yield* Effect.all([
           ctx.storage.set(CATALOG_KEY, nextCatalog).pipe(Effect.ignore),

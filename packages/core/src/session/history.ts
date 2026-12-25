@@ -30,12 +30,12 @@ export const encodePart = Schema.encodeSync(SessionMessage.AssistantContent)
 /**
  * Which completed compactions bound a history read. Local summaries always do. Native
  * windows do for model-neutral readers (`latest`), never for the original transcript
- * (`local`), and only when the target model and its credential can replay them.
+ * (`local`), and when the stored window decodes.
  */
 export type Boundary = "latest" | "local" | { readonly ref: Model.Ref; readonly credentialID?: Credential.ID }
 
 /**
- * Provider state (item IDs, encrypted reasoning, signatures, native windows) belongs to the account that produced it,
+ * Assistant state (item IDs, encrypted reasoning, signatures) belongs to the account that produced it,
  * so it is withheld only when both credentials are known and differ. A record from before credentials were recorded,
  * and a request served by an environment key or an identity token, replay as they always have.
  */
@@ -80,16 +80,10 @@ function renameMetadata(value: Record<string, unknown>) {
   return "native" in rest ? rest : { ...rest, native: providerMetadata }
 }
 
-// Like other native data, a window only replays on the model that made it. One that no longer decodes, for example
-// a malformed one from a compaction hook, is skipped the same way instead of failing the session.
 const replayable = (message: SessionMessage.Info, boundary: Boundary) =>
   !isNativeCompaction(message) ||
   boundary === "latest" ||
-  (boundary !== "local" &&
-    message.model?.providerID === boundary.ref.providerID &&
-    message.model.id === boundary.ref.id &&
-    sameCredential(message.credentialID, boundary.credentialID) &&
-    decodesWindow(message.native.messages))
+  (boundary !== "local" && decodesWindow(message.native.messages))
 
 const latestCompaction = Effect.fnUntraced(function* (
   db: DatabaseService,
@@ -106,26 +100,9 @@ const latestCompaction = Effect.fnUntraced(function* (
         eq(SessionMessageTable.type, "compaction"),
         sql`json_extract(${SessionMessageTable.data}, '$.status') = 'completed'`,
         before === undefined ? undefined : lt(SessionMessageTable.seq, before),
-        boundary === "latest"
-          ? undefined
-          : or(
-              // Rows written before v2.1 hold the window in `providerContext`.
-              sql`coalesce(json_extract(${SessionMessageTable.data}, '$.native.messages'), json_extract(${SessionMessageTable.data}, '$.providerContext')) is null`,
-              boundary === "local"
-                ? undefined
-                : and(
-                    sql`json_extract(${SessionMessageTable.data}, '$.model.providerID') = ${boundary.ref.providerID}`,
-                    sql`json_extract(${SessionMessageTable.data}, '$.model.id') = ${boundary.ref.id}`,
-                    // Matches `sameCredential`, so a window another credential recorded is skipped here instead of
-                    // being read and rejected by `replayable`, which rereads the history once per such window.
-                    boundary.credentialID === undefined
-                      ? undefined
-                      : or(
-                          sql`json_extract(${SessionMessageTable.data}, '$.credentialID') is null`,
-                          sql`json_extract(${SessionMessageTable.data}, '$.credentialID') = ${boundary.credentialID}`,
-                        ),
-                  ),
-            ),
+        boundary === "local"
+          ? sql`coalesce(json_extract(${SessionMessageTable.data}, '$.native.messages'), json_extract(${SessionMessageTable.data}, '$.providerContext')) is null`
+          : undefined,
       ),
     )
     .orderBy(desc(SessionMessageTable.seq))
@@ -295,8 +272,15 @@ const messageEntries = Effect.fnUntraced(function* (
   const loaded = yield* loadWindow(db, sessionID, fromSeq, afterSeq, kept, active !== undefined && populate)
   // A window that cannot replay leaves nothing to start from, so read from the compaction before it.
   const start = loaded.decoded[0]
-  if (compaction && start && !replayable(start.message, boundary))
+  if (compaction && start && !replayable(start.message, boundary)) {
+    if (
+      typeof boundary !== "string" &&
+      isNativeCompaction(start.message) &&
+      start.message.model?.providerID !== boundary.ref.providerID
+    )
+      return yield* new MessageDecodeError({ sessionID, messageID: start.message.id })
     return yield* messageEntries(db, sessionID, boundary, compaction.seq, cache, populate)
+  }
   const cachedRecent = cached && kept.length > 0 && cached.fromSeq === fromSeq ? cached.recent : undefined
   const withRecent = compaction
     ? yield* withRecentText(db, sessionID, loaded.decoded, cachedRecent)

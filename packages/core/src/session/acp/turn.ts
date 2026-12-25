@@ -25,7 +25,9 @@ import { KV } from "../../kv.js"
 import { SessionStore } from "../store.js"
 import { Provider } from "../../provider.js"
 import type { Peer } from "@opencode/plugin/turn"
-import { unmappedTools } from "./tool.js"
+import { unmappedTools } from "@opencode/plugin/acp-tool"
+import type { Tool as Registry } from "../../tool.js"
+import { serveTools } from "./mcp.js"
 import { orderedWrites } from "./writes.js"
 import { checkpoint, content, fingerprint } from "./history.js"
 import { Mapping, mappingKey } from "./mapping.js"
@@ -37,33 +39,30 @@ import { generateTitle } from "./title.js"
 
 export { generateTitle } from "./title.js"
 
-type Input = {
+type TurnInput = {
   readonly backend: Provider.Backend
   readonly cwd: string
   readonly sessionID: SessionSchema.ID
-  readonly agent: Agent.ID
   readonly model: Model.Ref
   readonly modelID?: string
   readonly cost?: Model.Info["cost"]
+  readonly unavailable?: string
+}
+
+type Input = TurnInput & {
+  readonly agent: Agent.ID
   readonly prior: readonly SessionMessage.Info[]
   readonly current: readonly SessionMessage.Info[]
+  readonly tools?: Registry.Snapshot
   readonly instructions?: string
   readonly agentSystem?: string
-  readonly unavailable?: string
   readonly onContextLimit?: (size: number) => Effect.Effect<void>
 }
 
-type CompactInput = {
-  readonly backend: Provider.Backend
-  readonly cwd: string
-  readonly sessionID: SessionSchema.ID
-  readonly model: Model.Ref
-  readonly modelID?: string
-  readonly cost?: Model.Info["cost"]
+type CompactInput = TurnInput & {
   readonly history: readonly SessionMessage.Info[]
   readonly reason: "manual" | "auto"
   readonly inputID?: SessionMessage.ID
-  readonly unavailable?: string
 }
 
 type UsageSnapshot = { readonly used: number; readonly size: number }
@@ -172,6 +171,7 @@ export const make = Effect.gen(function* () {
       cwd: string
       backend: Provider.Backend
       peer: Peer
+      mcp?: Awaited<ReturnType<typeof serveTools>>
       client: Client
       closed: boolean
       idle?: ReturnType<typeof setTimeout>
@@ -181,22 +181,24 @@ export const make = Effect.gen(function* () {
     if (!owner) return
     owner.closed = true
     clearTimeout(owner.idle)
-    await owner.peer.close()
+    await Promise.all([owner.peer.close(), owner.mcp?.close()])
     if (sessions.get(id) === owner) sessions.delete(id)
   }
-  const preparePeer = async (options: {
-    sessionID: SessionSchema.ID
-    backend: Provider.Backend
-    cwd: string
-    modelID?: string
-    saved: ReturnType<typeof checkpoint>
-    signal: AbortSignal
-  }) => {
-    const { sessionID, backend, cwd, modelID, saved, signal } = options
+  const preparePeer = async (
+    input: Input | CompactInput,
+    saved: ReturnType<typeof checkpoint>,
+    signal: AbortSignal,
+  ) => {
+    const { sessionID, backend, cwd, modelID } = input
+    const tools = "current" in input ? input.tools : undefined
     let owner = sessions.get(sessionID)
     if (
       owner &&
-      (owner.closed ||
+      (!saved ||
+        owner.cwd !== cwd ||
+        owner.peer.sessionId !== saved.value.sessionId ||
+        owner.closed ||
+        ("current" in input && !isDeepStrictEqual(owner.mcp?.definitions, tools?.definitions)) ||
         owner.backend.connect !== backend.connect ||
         owner.backend.id !== backend.id ||
         !isDeepStrictEqual(owner.backend.command, backend.command))
@@ -204,23 +206,26 @@ export const make = Effect.gen(function* () {
       await remove(sessionID, owner)
       owner = undefined
     }
-    if (owner && (!saved || owner.cwd !== cwd || owner.peer.sessionId !== saved.value.sessionId)) {
-      await remove(sessionID, owner)
-      owner = undefined
-    }
     const client: Client = { requestPermission: cancelled, sessionUpdate: () => {} }
     const open = async (resume?: { sessionId: string; legacy: boolean }) => {
-      const peer = await backend.connect(
-        backend.command,
-        cwd,
-        {
-          requestPermission: (request) => client.requestPermission(request),
-          sessionUpdate: (event) => client.sessionUpdate(event),
-        },
-        AbortSignal.any([signal, AbortSignal.timeout(SETUP_MS)]),
-        resume,
-      )
-      const entry = { cwd, backend, peer, client, closed: false }
+      const mcp = tools && (await serveTools(tools.definitions))
+      const peer = await backend
+        .connect(
+          backend.command,
+          cwd,
+          {
+            requestPermission: (request) => client.requestPermission(request),
+            sessionUpdate: (event) => client.sessionUpdate(event),
+          },
+          AbortSignal.any([signal, AbortSignal.timeout(SETUP_MS)]),
+          resume,
+          mcp && [mcp.config],
+        )
+        .catch(async (error) => {
+          await mcp?.close()
+          throw error
+        })
+      const entry = { cwd, backend, peer, client, mcp, closed: false }
       sessions.set(sessionID, entry)
       void peer.closed
         .then(() => {
@@ -374,14 +379,7 @@ export const make = Effect.gen(function* () {
                 if (input.unavailable) throw new Error(input.unavailable)
                 const tools = input.backend.loadTools ? await input.backend.loadTools() : unmappedTools
                 signal.throwIfAborted()
-                const { owner: selectedOwner, offset } = await preparePeer({
-                  sessionID: input.sessionID,
-                  backend: input.backend,
-                  cwd: input.cwd,
-                  modelID: input.modelID,
-                  saved,
-                  signal,
-                })
+                const { owner: selectedOwner, offset } = await preparePeer(input, saved, signal)
                 const peer = selectedOwner.peer
                 const reported = new Set<string>()
                 let usageUpdate: UsageSnapshot | undefined
@@ -394,6 +392,8 @@ export const make = Effect.gen(function* () {
                   (event) => enqueue(publisher.publish(event)),
                   async (request, tool, id, signal) => {
                     await writes.drain()
+                    if (request.action === "opencode")
+                      return selectedOwner.mcp?.approve(id, request.tool, request.input) === true
                     return runEffect(
                       authorize(
                         request,
@@ -492,6 +492,14 @@ export const make = Effect.gen(function* () {
                       imageBlocks: current.filter((part) => part.type === "image").length,
                     })
                   }
+                  if (input.tools)
+                    selectedOwner.mcp?.bind({
+                      snapshot: input.tools,
+                      approvalRequired: input.backend.opencodeTools === "approval",
+                      signal: permissionSignal,
+                      run: runEffect,
+                      context: { sessionID: input.sessionID, agent: input.agent, messageID: assistantMessageID },
+                    })
                   const response = await peer.prompt(prompt.blocks, () => {
                     dispatched = true
                     trace?.("prompt.written")
@@ -507,6 +515,7 @@ export const make = Effect.gen(function* () {
                   return { peer, response, usageUpdate }
                 } finally {
                   stopListening()
+                  selectedOwner.mcp?.bind()
                   selectedOwner.client.requestPermission = cancelled
                   selectedOwner.client.sessionUpdate = () => {}
                   turn.end()
@@ -668,14 +677,7 @@ export const make = Effect.gen(function* () {
               const signal = AbortSignal.any([interrupt, writes.signal])
               task = (async () => {
                 if (input.unavailable) throw new Error(input.unavailable)
-                const { owner, offset } = await preparePeer({
-                  sessionID: input.sessionID,
-                  backend: input.backend,
-                  cwd: input.cwd,
-                  modelID: input.modelID,
-                  saved,
-                  signal,
-                })
+                const { owner, offset } = await preparePeer(input, saved, signal)
                 const peer = owner.peer
                 let summary = ""
                 owner.client.requestPermission = cancelled

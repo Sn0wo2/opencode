@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { promisify } from "node:util"
-import { brotliCompress, constants } from "node:zlib"
+import { brotliCompress, brotliDecompress, constants } from "node:zlib"
 import { AppArchive } from "../src/app-archive"
 import { collectFiles } from "./files"
 
@@ -31,21 +31,21 @@ export async function buildAppArchive(channel: string, _version: string, options
         .filter((key) => !key.endsWith(".br") && !key.endsWith(".map") && key !== "SHA256SUMS")
         .toSorted()
         .map(async (key) => {
-          const body = Buffer.from(await Bun.file(path.join(root, key)).arrayBuffer())
-          // Independent entries let the server materialize only assets the browser requests.
-          return [key, await compress(body, channel)] as const
+          const file = path.join(root, key)
+          const body = await Bun.file(file).bytes()
+          if (channel === "latest" && existsSync(file + ".br")) {
+            const compressed = await Bun.file(file + ".br").bytes()
+            const decoded = await promisify(brotliDecompress)(compressed).catch(() => undefined)
+            if (decoded?.equals(body)) return [key, compressed] as const
+          }
+          const compressed = await promisify(brotliCompress)(body, {
+            params: {
+              [constants.BROTLI_PARAM_QUALITY]: channel === "latest" ? 11 : 6,
+              [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
+            },
+          })
+          return [key, compressed] as const
         }),
     ),
   )
-}
-
-// Production releases (channel === "latest") use brotli quality 11 for the smallest transfer size.
-// Non-production channels (dev, beta, pr) use quality 6, cutting compression time from ~1-2 min to a few seconds.
-function compress(body: Buffer, channel: string) {
-  return promisify(brotliCompress)(body, {
-    params: {
-      [constants.BROTLI_PARAM_QUALITY]: channel === "latest" ? 11 : 6,
-      [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
-    },
-  })
 }

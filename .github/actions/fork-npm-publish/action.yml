@@ -1,0 +1,75 @@
+name: Fork npm publish
+description: Publish a verified platform package and refresh its launcher.
+inputs:
+  package:
+    description: Package name to publish.
+    required: true
+  tarball:
+    description: Platform tarball path.
+    required: true
+  version:
+    description: Dist version.
+    required: true
+runs:
+  using: composite
+  steps:
+    - env:
+        PACKAGE: ${{ inputs.package }}
+        TARBALL: ${{ inputs.tarball }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        for tag in platform latest; do
+          if [[ "$tag" == latest ]]; then
+            launcher=${PACKAGE%-*-*}
+            export TARGET=${PACKAGE#"$launcher-"}
+            PACKAGE=$launcher
+            if [[ "$PACKAGE" == @me0wo/opencode-native ]]; then
+              bash .github/fork/stage-native.sh "stage/$PACKAGE" "$VERSION"
+            else
+              mkdir -p stage/@me0wo/opencode/bin
+              cp .github/fork/cli.mjs stage/@me0wo/opencode/bin/cli.mjs
+              jq -n --arg version "$VERSION" '{name: "@me0wo/opencode", version: $version, description: "OpenCode fork JS bundle", license: "MIT", bin: {"opencode-patcher": "bin/cli.mjs"}, files: ["bin/"], optionalDependencies: {"@me0wo/opencode-linux-x64": "platform", "@me0wo/opencode-linux-arm64": "platform", "@me0wo/opencode-darwin-arm64": "platform", "@me0wo/opencode-darwin-x64": "platform", "@me0wo/opencode-windows-x64": "platform", "@me0wo/opencode-windows-arm64": "platform"}, engines: {node: ">=26.4.0"}, repository: {type: "git", url: "git+https://github.com/Sn0wo2/opencode.git"}, publishConfig: {access: "public"}}' > stage/@me0wo/opencode/package.json
+            fi
+            VERSION=$(node --input-type=module <<'NODE'
+        import { readFileSync, writeFileSync } from "node:fs"
+        const file = "./stage/" + process.env.PACKAGE + "/package.json"
+        const pkg = JSON.parse(readFileSync(file))
+        const deps = pkg.optionalDependencies
+        await Promise.all(Object.keys(deps).map(async name => {
+          const url = "https://registry.npmjs.org/" + name
+          const response = await fetch(url, { signal: AbortSignal.timeout(10000) })
+          if (!response.ok) throw Error(name + " metadata: " + response.status)
+          const { versions, time } = await response.json()
+          const recent = Object.keys(versions).sort((a, b) => time[b].localeCompare(time[a]))
+          for (const version of new Set([pkg.version, ...recent.slice(0, 5)])) {
+            const tarball = versions[version]?.dist.tarball
+            if (!tarball) continue
+            const res = await fetch(tarball, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(5000) }).catch(() => null)
+            if (!res) continue
+            await res.body?.cancel()
+            if (res.status !== 200 && res.status !== 206) continue
+            deps[name] = version
+            return
+          }
+          throw Error("No downloadable tarball for " + name)
+        }))
+        const target = process.env.TARGET
+        const pending = deps[pkg.name + "-" + target] !== pkg.version
+        pkg.version += "-" + target + (pending ? "-pending" : "")
+        writeFileSync(file, JSON.stringify(pkg))
+        console.error(deps)
+        console.log(pkg.version)
+        NODE
+            )
+            TARBALL="./$(npm pack "./stage/$PACKAGE" --ignore-scripts --silent)"
+          fi
+          for attempt in 1 2 3; do
+            if [[ $(npm view "$PACKAGE@$VERSION" version --fetch-retries=0 2>/dev/null) == "$VERSION" ]] ||
+              npm publish "$TARBALL" --ignore-scripts --provenance --tag "$tag"; then
+              continue 2
+            fi
+            if [[ "$attempt" != 3 ]]; then sleep 5; fi
+          done
+          [[ $(npm view "$PACKAGE@$VERSION" version --fetch-retries=0) == "$VERSION" ]]
+        done
+      shell: bash

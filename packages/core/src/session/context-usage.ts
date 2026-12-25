@@ -808,7 +808,6 @@ const loadAndPrepare = Effect.fnUntraced(function* (sessionID: SessionSchema.ID,
 
   const byS = eq(SessionMessageTable.session_id, sessionID)
   const modelCol = sql<string | null>`json_extract(${SessionMessageTable.data}, '$.model')`
-  const nativeCol = sql<number>`coalesce(json_extract(${SessionMessageTable.data}, '$.native.messages'), json_extract(${SessionMessageTable.data}, '$.providerContext')) is not null`
   const completedComp = and(
     byS,
     eq(SessionMessageTable.type, "compaction"),
@@ -836,7 +835,7 @@ const loadAndPrepare = Effect.fnUntraced(function* (sessionID: SessionSchema.ID,
               .get()
               .pipe(Effect.orDie),
             db
-              .select({ seq: SessionMessageTable.seq, model: modelCol, isNative: nativeCol })
+              .select({ seq: SessionMessageTable.seq })
               .from(SessionMessageTable)
               .where(and(completedComp, hi))
               .orderBy(desc(SessionMessageTable.seq))
@@ -849,16 +848,10 @@ const loadAndPrepare = Effect.fnUntraced(function* (sessionID: SessionSchema.ID,
   const model =
     (lastAsst?.model ? Option.getOrUndefined(decodeModelJson(lastAsst.model)) : undefined) ??
     (header.model ? toModelRef(header.model) : undefined)
-  const sameModel = (m: Model.Ref | undefined) => !model || (m?.providerID === model.providerID && m.id === model.id)
   const canReplay = (m: SessionMessage.MediaInfo) =>
     !(m.type === "compaction" && SessionHistory.isNativeCompaction(m)) ||
-    (sameModel(m.model) && Option.isSome(decodeNativeWindow(m.native.messages)))
-  const bounds = [
-    ...compRows
-      .filter((r) => !r.isNative || sameModel(r.model ? Option.getOrUndefined(decodeModelJson(r.model)) : undefined))
-      .map((r) => r.seq),
-    undefined,
-  ]
+    Option.isSome(decodeNativeWindow(m.native.messages))
+  const bounds = [...compRows.map((r) => r.seq), undefined]
 
   let active: Array<{ seq: number; message: SessionMessage.MediaInfo }> = []
   for (const bound of bounds) {

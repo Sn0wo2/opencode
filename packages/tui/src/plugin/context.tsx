@@ -38,7 +38,7 @@ import {
 } from "./api"
 import { createSourceWatcher } from "./watch"
 import { discoverPluginTargets, localSource, mergePluginTargets } from "./discovery"
-import { createPluginSources } from "./source"
+import { createPluginSources, readStaticSource } from "./source"
 import { isMissingPath } from "../util/config-directories"
 import { createMarkdownRenderer } from "./markdown"
 import { useLog, type LogTags } from "../context/log"
@@ -691,10 +691,7 @@ async function resolvePlugin(
   // filesystem watchers, while the generation keeps reverted modules fresh.
   let source = local
     ? await trace("read", { reconciliation, target: spec, entrypoint }, () => readSource(entrypoint))
-    : {
-        version: entrypoint,
-        module: await trace("load", { reconciliation, target: spec, entrypoint }, () => Host.load(entrypoint)),
-      }
+    : await trace("load", { reconciliation, target: spec, entrypoint }, () => readStaticSource(entrypoint, entrypoint))
   while (true) {
     const version = source.version
     if (previous && previous.version === version && sameOptions(previous.options, options))

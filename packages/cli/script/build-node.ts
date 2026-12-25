@@ -42,6 +42,8 @@ const allTargets = [
   nodeTarget("darwin", "arm64"),
   nodeTarget("win32", "arm64"),
   nodeTarget("win32", "x64"),
+  // Bundle-only builds darwin-x64 assets even though Node SEA cannot build it (the bun backend ships instead).
+  ...(bundleOnly ? [nodeTarget("darwin", "x64")] : []),
 ]
 const targets = requested
   ? allTargets.filter((target) => targetName(target) === requested)
@@ -237,7 +239,16 @@ async function smoke(output: string) {
   if (process.platform !== "win32") await chmod(executable, 0o755)
   run(executable, ["--version"], root)
   run(executable, ["--help"], root)
-  await rm(root, { recursive: true, force: true })
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rm(root, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (process.platform !== "win32" || attempt >= 10 || !(error instanceof Error) || !("code" in error)) throw error
+      if (error.code !== "EBUSY" && error.code !== "EPERM" && error.code !== "ENOTEMPTY") throw error
+      await Bun.sleep(100 * (attempt + 1))
+    }
+  }
 }
 
 function targetName(target: NodeTarget) {

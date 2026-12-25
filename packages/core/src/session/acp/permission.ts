@@ -28,7 +28,7 @@ export const make = Effect.gen(function* () {
 
   /** Fails when OpenCode rejects the request. */
   return Effect.fn("SessionAcpPermission.authorize")(function* (
-    request: ToolPermission,
+    request: Exclude<ToolPermission, { action: "opencode" }>,
     tool: ToolCallUpdate,
     backendID: string,
     context: FileAccess.Invocation,

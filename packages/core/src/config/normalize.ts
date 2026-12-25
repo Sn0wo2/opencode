@@ -240,6 +240,8 @@ export function normalize(input: unknown): Result {
     websearch: Info.fields.websearch,
     worktree: Info.fields.worktree,
     warming: Info.fields.warming,
+    variant: Info.fields.variant,
+    goal: Info.fields.goal,
   }
   Object.entries(nativeAtomic).forEach(([key, schema]) => {
     if (!own(input, key)) return
@@ -693,7 +695,7 @@ function diagnoseSelection(value: Record<string, unknown>, path: string[], diagn
   if (
     own(value, "variant") &&
     typeof value.variant === "string" &&
-    (!modelValid || value.variant.length === 0 || value.variant.includes("#"))
+    (value.variant.length === 0 || value.variant.includes("#"))
   )
     diagnostics.push({
       kind: "unsupported",

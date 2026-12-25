@@ -154,6 +154,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 title: ctx.payload.title,
                 agent: ctx.payload.agent,
                 model: ctx.payload.model,
+                variant: ctx.payload.experimental?.variant ?? ctx.payload.model?.variant,
                 metadata: ctx.payload.metadata,
                 permissions: ctx.payload.permissions,
                 ...(ctx.payload.parentID === undefined
@@ -166,6 +167,35 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                   "Session.FolderNotFoundError",
                   (error) => new InvalidRequestError({ message: error.message }),
                 ),
+                Effect.catchTag(
+                  "Integration.Authorization",
+                  (error) =>
+                    new InvalidRequestError({
+                      message:
+                        error.cause instanceof Error && error.cause.message.trim()
+                          ? error.cause.message
+                          : "Authentication failed",
+                      kind: "integration_authorization",
+                    }),
+                ),
+                Effect.catchTag(
+                  [
+                    "SessionRunnerModel.ModelUnavailableError",
+                    "SessionRunnerModel.ModelNotSelectedError",
+                    "SessionRunnerModel.VariantUnavailableError",
+                  ],
+                  (error) =>
+                    new InvalidRequestError({
+                      message: error.message,
+                      field:
+                        ctx.payload.experimental?.variant !== undefined
+                          ? "experimental.variant"
+                          : error._tag === "SessionRunnerModel.VariantUnavailableError"
+                            ? "model.variant"
+                            : "model",
+                    }),
+                ),
+                locationErrors,
               ),
           }
         }),
@@ -689,9 +719,22 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.generate",
         Effect.fnUntraced(function* (ctx) {
+          const variantField =
+            ctx.payload.experimental?.variant !== undefined
+              ? "experimental.variant"
+              : ctx.payload.experimental?.model?.variant !== undefined
+                ? "experimental.model.variant"
+                : undefined
           const result = yield* Effect.catchTags(
             session.generate({ sessionID: ctx.params.sessionID, ...ctx.payload }),
-            { "Session.NotFoundError": missingSession, ...promptErrors },
+            {
+              "Session.NotFoundError": missingSession,
+              ...promptErrors,
+              "SessionRunnerModel.VariantUnavailableError": (error) =>
+                variantField === undefined
+                  ? new ServiceUnavailableError({ message: error.message, service: "session generation" })
+                  : new InvalidRequestError({ message: error.message, field: variantField }),
+            },
             (error) => new ServiceUnavailableError({ message: error.message, service: "session generation" }),
           )
           return { data: result }

@@ -18,6 +18,7 @@ import { Generate } from "../../generate.js"
 import { Job } from "../../job.js"
 import { Mime } from "../../mime.js"
 import { Model } from "../../model.js"
+import { ModelResolver } from "../../model-resolver.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { SessionMessage } from "../../session/message.js"
@@ -84,6 +85,9 @@ export const Input = Schema.Struct({
     description:
       'NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look it up with the models tool using type: "image", filtering to your own provider first.',
   }),
+  variant: Schema.optionalKey(Model.VariantID).annotate({
+    description: "Variant of the selected or inherited image model. Only set this when the user asks for a variant.",
+  }),
   path: Schema.optionalKey(Schema.String).annotate({
     description:
       "Where to save the image, relative to the session directory or absolute. The extension is replaced with the image's real format, and existing files are overwritten. Further images from the same request go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder.",
@@ -110,6 +114,7 @@ export const Plugin = {
     const resolveModel = Effect.fn("ImageGenerateTool.resolveModel")(function* (
       input: string | undefined,
       sessionID: SessionSchema.ID,
+      defaults: ReturnType<typeof imageGenerate>,
       images: boolean,
     ) {
       const available = yield* models.available(["image"])
@@ -118,9 +123,11 @@ export const Plugin = {
         images,
         // A configured default is a preference: when it can't serve this call, pick automatically and say so.
         fallbackNote: true,
-        configured: config
-          .entries()
-          .pipe(Effect.map((entries) => MediaModel.configuredModel(imageGenerate(entries)))),
+        configured: Effect.succeed(
+          typeof defaults === "object" && defaults.model
+            ? { ...defaults.model, variant: defaults.model.variant ?? defaults.variant }
+            : undefined,
+        ),
         providerID: ctx.session.get({ sessionID }).pipe(Effect.map((session) => session.model?.providerID)),
       })
     })
@@ -226,7 +233,8 @@ export const Plugin = {
           output: Output,
           execute: (input, context) =>
             Effect.gen(function* () {
-              const resolved = yield* resolveModel(input.model, context.sessionID, input.images !== undefined)
+              const defaults = input.model ? undefined : imageGenerate(yield* config.entries())
+              const resolved = yield* resolveModel(input.model, context.sessionID, defaults, input.images !== undefined)
               const model = resolved.model
               if (input.aspect !== undefined && !Schema.is(ImageAspect)(input.aspect))
                 return yield* new ToolFailure({
@@ -234,7 +242,14 @@ export const Plugin = {
                 })
               const aspect = input.aspect
               const resolution = input.resolution
-              const variant = resolved.variant
+              const variant =
+                input.variant ??
+                resolved.variant ??
+                (typeof defaults === "object" && !defaults.model ? defaults.variant : undefined)
+              if (variant !== resolved.variant)
+                yield* ModelResolver.withVariant(model, variant).pipe(
+                  Effect.mapError((error) => new ToolFailure({ message: error.message, error })),
+                )
               const ref = `${model.providerID}/${model.id}${variant ? `#${variant}` : ""}`
               const target = input.path ? yield* access.resolve({ path: input.path, kind: "file" }) : undefined
               // The extension the image is saved with follows its real format, whatever the requested path ends in.

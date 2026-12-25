@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · Ovaj fork prati granu `dev` izvornog projekta · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | Instalacija ili ažuriranje | Pokretanje |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | Eksperimentalni izvorni CLI s ugrađenim serverom | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [Postavke modela, dodataka i lokalne mreže (EN)](README.md) · Pri promjeni pružaoca usluge novi pružalac može primiti poruke iz sačuvanog kontekstnog prozora.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

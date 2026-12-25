@@ -1737,10 +1737,15 @@ export function createData(config: CreateDataInput) {
       // A catalog change published outside a Location's context (a plugin's deferred registration) carries no
       // location, and the catalog publishes no further event once it settles. It may belong to any Location here.
       const type = event.type
-      if (isCatalogEvent(type))
+      if (type === "plugin.updated" || isCatalogEvent(type))
         Object.keys(store.location).forEach((key) => {
           const ref = JSON.parse(key) as [string, string | null]
-          refreshCatalog(type, { directory: ref[0], workspaceID: ref[1] ?? undefined })
+          const location = { directory: ref[0], workspaceID: ref[1] ?? undefined }
+          if (type === "plugin.updated") {
+            for (const catalog of catalogEvents) refreshCatalog(catalog, location)
+            return
+          }
+          refreshCatalog(type, location)
         })
       return
     }

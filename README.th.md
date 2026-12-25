@@ -14,6 +14,16 @@
   <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="สถานะการสร้าง" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
 </p>
 
+> [!IMPORTANT]
+> **[Me0wo · OpenCode](https://github.com/Sn0wo2/opencode)** · ฟอร์กนี้ติดตามสาขา `dev` ของโครงการต้นทาง · Linux, macOS, Windows (x64, ARM64)
+>
+> | CLI | ติดตั้งหรืออัปเดต | เรียกใช้ |
+> | --- | --- | --- |
+> | JavaScript (Node.js 26.4+) | `npm install -g @me0wo/opencode@latest` | `opencode-patcher` |
+> | CLI เนทีฟรุ่นทดลองพร้อมเซิร์ฟเวอร์ในตัว | `npm install -g @me0wo/opencode-native@latest` | `opencode-patcher-native` |
+>
+> [การตั้งค่าโมเดล ปลั๊กอิน และเครือข่ายภายใน (EN)](README.md) · เมื่อเปลี่ยนผู้ให้บริการ ผู้ให้บริการรายใหม่อาจได้รับข้อความที่เก็บไว้ในหน้าต่างบริบท
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh.md">简体中文</a> |

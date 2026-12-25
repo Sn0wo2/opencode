@@ -19,6 +19,7 @@ import { SessionCompaction } from "./compaction.js"
 import { SessionHistory } from "./history.js"
 import { SessionModelRequest } from "./model-request.js"
 import { ModelRetry } from "../model-retry.js"
+import { Model } from "../model.js"
 import type { SessionRunnerModel } from "./runner/model.js"
 import type { SessionSchema } from "./schema.js"
 import { SessionUsage } from "./usage.js"
@@ -33,13 +34,17 @@ export type Error =
   | AIError
   | FileSystem.DirectoryNotFoundError
 
-export type Result = SessionUsage.Recorded & { readonly text: string }
+export type Result = SessionUsage.Recorded & {
+  readonly text: string
+  readonly experimental?: { readonly model: Model.Ref }
+}
 
 export interface Input {
   readonly session: SessionSchema.Info
   readonly prompt: string
   readonly files?: PromptInput.Prompt["files"]
   readonly skills?: PromptInput.Prompt["skills"]
+  readonly experimental?: { readonly model?: Model.Ref; readonly variant?: string }
 }
 
 const userMessage = Effect.fnUntraced(function* (input: Input) {
@@ -75,7 +80,12 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
     const message = yield* userMessage(input)
     const selection = yield* context.select(input.session.id)
     const session = selection.session
-    const model = yield* context.resolveModel(session, { kind: "generate", agent: selection.agent.id })
+    const { model: requested, variant } = input.experimental ?? {}
+    const model = yield* context.resolveModel(requested ? { ...session, model: requested } : session, {
+      kind: "generate",
+      agent: selection.agent.id,
+      variant: variant === undefined ? undefined : Model.VariantID.make(variant),
+    })
     const history = yield* SessionHistory.preview(database.db, session.id, selection.instructions, model)
     const attachmentPaths = yield* context.attachmentPaths(history.messages)
     const transcript = SessionModelRequest.baseTranscript({
@@ -121,6 +131,6 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
     const response = yield* llm.generate(prepared.request, prepared.options).pipe(ModelRetry.retry)
     const usage = SessionUsage.record(response.usage, model.cost)
     yield* bus.publish(SessionEvent.UsageRecorded, { sessionID: session.id, source: "generate", ...usage })
-    return { text: Message.text(response.message), ...usage }
+    return { text: Message.text(response.message), ...usage, experimental: { model: model.ref } }
   }).pipe(instances.provide(input.session))
 })

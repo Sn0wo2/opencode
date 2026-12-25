@@ -8,6 +8,7 @@ import path from "node:path"
 import { readStdin, readStdinIfReady } from "../util/io"
 import { ServerConnection } from "../services/server-connection"
 import { createWorktreeLocation, parseSessionTargetModel, resolveSessionTarget } from "../session-target"
+import { prepareVariant } from "../session-variant"
 import { toolInlineInfo } from "@opencode/tui/mini/tool"
 import { waitForRunModel } from "./model"
 import { runNonInteractivePrompt } from "./noninteractive"
@@ -23,6 +24,7 @@ export type RunCommandInput = {
   fork?: boolean
   worktree?: string | true
   model?: string
+  variant?: string
   agent?: string
   format: "default" | "json"
   file: string[]
@@ -118,7 +120,7 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
         await waitForRunModel(next.client, next.location.directory, next.model, signal).catch((error) => {
           throw new RunTargetError(errorMessage(error), next.session?.id)
         })
-      return { model: next.model, agent: next.agent }
+      return prepareVariant(input.variant)(next)
     },
   }).catch((error) => {
     if (!(error instanceof RunTargetError)) throw error
