@@ -178,6 +178,7 @@
       "name": "@opencode/core",
       "version": "2.7.0",
       "dependencies": {
+        "@agentclientprotocol/sdk": "1.6.0",
         "@ai-sdk/provider": "3.0.19",
         "@anomaly/p2p": "0.8.1",
         "@effect/platform-node": "catalog:",
@@ -392,6 +393,7 @@
       "name": "@opencode/plugin",
       "version": "2.7.0",
       "dependencies": {
+        "@agentclientprotocol/sdk": "1.6.0",
         "@ai-sdk/provider": "3.0.19",
         "@opencode/ai": "workspace:*",
         "@opencode/client": "workspace:*",

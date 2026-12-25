@@ -3181,6 +3181,7 @@ export type ConfigEntry =
           codemode_vm?: boolean
           session_tools?: boolean
           all_flags?: boolean
+          antigravity?: boolean
           todo?: boolean
           media_blob?: boolean
           session_asset?: boolean

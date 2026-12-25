@@ -56,6 +56,8 @@ export interface AssertOptions {
   readonly aliases?: Aliases
   /** Base directory for resolving relative `read`/`edit` resources when `aliases` is omitted. */
   readonly directory?: AbsolutePath
+  readonly notifyOnInterrupt?: boolean
+  readonly requireApproval?: boolean
 }
 
 /** The requester fields of a permission request made by a tool call. */
@@ -364,7 +366,7 @@ const layer = Layer.effect(
         effect,
       })
       const unattended = yield* Unattended
-      if (event.effect !== "deny" && policy?.effect === "ask") {
+      if (event.effect !== "deny" && (policy?.effect === "ask" || assertOptions?.requireApproval)) {
         if (unattended === undefined)
           return { effect: "ask" as const, message: event.message, policy: effective, required: true, aliases }
         return {
@@ -464,7 +466,18 @@ const layer = Layer.effect(
               // Raise defects so tool mapError handlers can't turn a stop into a regular tool result.
               // SessionModelRequest recovers them. Corrections stay typed so the model gets the feedback.
               Effect.catchTag(["Permission.DeclinedError", "Permission.CancelledError"], Effect.die),
-              Effect.ensuring(stop(item)),
+              Effect.onExit((exit) =>
+                Effect.gen(function* () {
+                  item.over = true
+                  const removed = remove(item)
+                  if (!removed || !assertOptions?.notifyOnInterrupt || !Exit.hasInterrupts(exit)) return
+                  yield* bus.publish(Permission.Event.Replied, {
+                    sessionID: item.request.sessionID,
+                    requestID: item.request.id,
+                    reply: "reject",
+                  })
+                }),
+              ),
             )
           }),
         )
