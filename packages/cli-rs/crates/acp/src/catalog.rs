@@ -274,14 +274,18 @@ async fn read(client: &Client, cwd: &str) -> Result<Catalog, Failure> {
         None => models.first(),
     }
     .ok_or(Failure::CatalogNotReady(NotReady::Models))?;
-    let modes: Vec<Mode> = agents
-        .into_iter()
-        .filter(|agent| agent.mode != AgentInfoMode::Subagent && !agent.hidden)
-        .map(|agent| Mode { id: agent.id.0, name: agent.name, description: agent.description })
-        .collect();
+    let mut agents =
+        agents.into_iter().filter(|agent| agent.mode != AgentInfoMode::Subagent && !agent.hidden).peekable();
     // Core lists its resolved default agent first, the same one a new session runs.
-    let default_mode_id =
-        modes.first().map(|mode| mode.id.clone()).ok_or(Failure::CatalogNotReady(NotReady::Agents))?;
+    let agent = agents.peek().ok_or(Failure::CatalogNotReady(NotReady::Agents))?;
+    let default_mode_id = agent.id.0.clone();
+    let pinned = agent.model.as_ref().and_then(|model| find_model(&models, model));
+    let default_variant = match pinned {
+        Some(_) => agent.model.as_ref().and_then(|model| model.variant.clone()),
+        None => default_model.variants.iter().find(|variant| variant.id == "default").map(|variant| variant.id.clone()),
+    };
+    let default_model = pinned.unwrap_or(default_model);
+    let modes = agents.map(|agent| Mode { id: agent.id.0, name: agent.name, description: agent.description }).collect();
     let commands: Vec<CommandInfo> = commands.into_iter().filter(|command| builtin(&command.name).is_none()).collect();
     let command_names: HashSet<&str> = commands.iter().map(|command| command.name.as_str()).collect();
     let skills = skills
@@ -293,11 +297,7 @@ async fn read(client: &Client, cwd: &str) -> Result<Catalog, Failure> {
         default_model: ModelRef {
             id: default_model.id.clone(),
             provider_id: default_model.provider_id.clone(),
-            variant: default_model
-                .variants
-                .iter()
-                .find(|variant| variant.id == "default")
-                .map(|variant| variant.id.clone()),
+            variant: default_variant,
         },
         models,
         modes,
