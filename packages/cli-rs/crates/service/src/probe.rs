@@ -20,7 +20,13 @@ pub struct Endpoint {
 impl Endpoint {
     /// An endpoint with Basic credentials for user `opencode`, or none.
     pub fn new(url: impl Into<String>, password: Option<String>) -> Self {
-        Self { url: url.into(), auth: password.map(Auth::password) }
+        let url = url.into();
+        let url = match url.rsplit_once(':') {
+            Some(("http://0.0.0.0", port)) => format!("http://127.0.0.1:{port}"),
+            Some(("http://[::]", port)) => format!("http://[::1]:{port}"),
+            _ => url,
+        };
+        Self { url, auth: password.map(Auth::password) }
     }
 
     /// An API client for this endpoint on `transport`.

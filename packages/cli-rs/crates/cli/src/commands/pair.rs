@@ -63,7 +63,7 @@ pub fn run(context: &Context, args: &PairArgs) -> error::Result<()> {
             code => return Err(Exit(u8::try_from(code).unwrap_or(1)).into()),
         }
     }
-    block_on(pair(&local, args))?
+    block_on(pair(&local, args, config.hostname.as_deref()))?
 }
 
 fn p2p_pairing(info: &ServerInfo) -> bool {
@@ -167,7 +167,7 @@ async fn pair_server(context: &Context, args: &PairArgs) -> error::Result<()> {
     print(&links(&urls, &pairing.code, pairing.expires_in, devices, &relays))
 }
 
-async fn pair(local: &Local, args: &PairArgs) -> error::Result<()> {
+async fn pair(local: &Local, args: &PairArgs, hostname: Option<&str>) -> error::Result<()> {
     let found = local.ensure().await?;
     let endpoint = found.service.endpoint;
     let client = endpoint.client(local.transport())?;
@@ -184,7 +184,14 @@ async fn pair(local: &Local, args: &PairArgs) -> error::Result<()> {
     };
     let pairing = client.server_pair().await?;
     print(&links(&urls, &pairing.code, pairing.expires_in, devices, &relays))?;
-    if devices || args.remote || args.url.is_some() {
+    if devices
+        || args.remote
+        || args.url.is_some()
+        || matches!(hostname, Some("0.0.0.0" | "::" | "[::]"))
+        || urls
+            .iter()
+            .any(|url| opencode_api::js::parse_url(url).is_ok_and(|url| !is_loopback(url.host_str().unwrap_or(""))))
+    {
         return Ok(());
     }
     if let Some(hint) = ssh_hint(&endpoint.url) {

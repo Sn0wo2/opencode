@@ -191,6 +191,8 @@ export default Runtime.handler(
     )
 
     if (target.devices || input.remote || Option.isSome(input.url)) return
+    if (target.urls.some((url) => !isLoopback(new URL(url).hostname))) return
+    if (config.hostname !== undefined && ["0.0.0.0", "::", "[::]"].includes(config.hostname)) return
     const url = new URL(endpoint.url)
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return
     process.stderr.write(
