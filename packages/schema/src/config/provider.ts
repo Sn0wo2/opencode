@@ -26,6 +26,7 @@ export const Overlays = {
 }
 
 const ModelOverlays = {
+  nativeTools: Schema.Array(JsonRecord).pipe(optional),
   settings: ModelSettings.pipe(optional),
   headers: Schema.Record(Schema.String, Schema.String).pipe(optional),
   body: JsonRecord.pipe(optional),

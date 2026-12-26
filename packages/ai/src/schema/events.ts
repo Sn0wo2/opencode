@@ -401,6 +401,7 @@ const slotText = (slot: ContentSlot): string => {
 }
 
 class ResponseState {
+  native?: NativeMetadata
   readonly invalid: ToolInputErrorEvent[] = []
   output = false
   usage?: Usage
@@ -410,9 +411,13 @@ class ResponseState {
   readonly reasoningSlots = new Map<string, ContentSlot>()
 
   get message(): AssistantMessage {
-    return Message.assistant(
-      this.parts.map((entry) => ("kind" in entry ? contentPart(entry.kind, slotText(entry), entry.native) : entry)),
-    )
+    return new AssistantMessage({
+      role: "assistant",
+      content: this.parts.map((entry) =>
+        "kind" in entry ? contentPart(entry.kind, slotText(entry), entry.native) : entry,
+      ),
+      ...(this.native && { native: this.native }),
+    })
   }
 }
 
@@ -490,6 +495,7 @@ const reduceResponseState = (state: ResponseState, event: StreamEvent): Response
   if (event.type === "raw") return state
   if (event.type !== "step-start") state.output = true
   if (event.type === "finish") {
+    state.native = event.native
     if (event.usage !== undefined) state.usage = event.usage
     state.finish = finishDetails(event)
     return state

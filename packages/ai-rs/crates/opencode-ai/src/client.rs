@@ -1374,6 +1374,23 @@ fn compile_language_request(
     } else {
         protocol.encode_request(&flatten_request(&resolved))?
     };
+    if !resolved.native_tools.is_empty() {
+        use serde_json::Value;
+        let target = if protocol.id() == "bedrock-converse" {
+            body.entry("toolConfig")
+                .or_insert_with(|| Value::Object(Default::default()))
+                .as_object_mut()
+                .ok_or_else(|| AiError::invalid_request("Expected an object for toolConfig"))?
+        } else {
+            &mut body
+        };
+        let tools = target
+            .entry("tools")
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or_else(|| AiError::invalid_request("Expected an array for tools"))?;
+        tools.extend(resolved.native_tools.iter().cloned().map(Value::Object));
+    }
 
     merged_http.merge_body_into(&mut body)?;
 

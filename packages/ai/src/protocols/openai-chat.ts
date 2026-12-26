@@ -361,6 +361,7 @@ interface PendingToolDelta {
 }
 
 export interface ParserState {
+  readonly web?: Record<string, unknown>
   readonly metadataKey: string
   readonly tools: ToolStream.State<number>
   readonly custom: ReadonlyMap<string, OpenAIFreeform.Custom>
@@ -563,6 +564,7 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
   const content: OpenAIChatTextContent[] = []
   const reasoning: ReasoningPart[] = []
   const toolCalls: OpenAIChatAssistantToolCall[] = []
+  const serverToolCalls = message.native?.[options.metadataKey]?.server_tool_calls
   for (const part of message.content) {
     if (!ProviderShared.supportsContent(part, ["text", "reasoning", "tool-call"]))
       return yield* ProviderShared.unsupportedContent("OpenAI Chat", "assistant", ["text", "reasoning", "tool-call"])
@@ -608,6 +610,7 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
       return content.map((part) => part.text).join("")
     })(),
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+    ...(Array.isArray(serverToolCalls) ? { server_tool_calls: serverToolCalls } : {}),
     ...(details !== undefined && (replaysStructured || options.replayReasoningDetails)
       ? { reasoning_details: details }
       : {}),
@@ -818,6 +821,7 @@ const lowerMessages = Effect.fnUntraced(function* (
     }
     if (
       message.role === "assistant" &&
+      !Array.isArray(message.native?.[lowering.metadataKey]?.server_tool_calls) &&
       message.content.every((part) => part.type === "reasoning" || (part.type === "text" && part.text.trim() === ""))
     )
       continue
@@ -1414,6 +1418,14 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
     return [
       {
         metadataKey: state.metadataKey,
+        web:
+          Array.isArray(delta?.server_tool_calls) || Array.isArray(delta?.annotations)
+            ? {
+                ...state.web,
+                ...(Array.isArray(delta.server_tool_calls) && { server_tool_calls: delta.server_tool_calls }),
+                ...(Array.isArray(delta.annotations) && { annotations: delta.annotations }),
+              }
+            : state.web,
         tools: finished?.tools ?? tools,
         custom: state.custom,
         customCalls,
@@ -1485,7 +1497,11 @@ export const finishEvents = Effect.fnUntraced(function* (state: ParserState) {
   const ended = Lifecycle.textEnd(Lifecycle.reasoningEnd(started, events, "reasoning-0", metadata), events, "text-0")
   const lifecycle = toolCallEvents.length ? Lifecycle.start(ended) : ended
   events.push(...toolCallEvents)
-  Lifecycle.finish(lifecycle, events, { ...finish, usage: state.usage })
+  Lifecycle.finish(lifecycle, events, {
+    ...finish,
+    usage: state.usage,
+    ...(state.web && { native: { [state.metadataKey]: state.web } }),
+  })
   return events
 })
 

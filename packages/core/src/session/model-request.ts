@@ -720,6 +720,7 @@ export const layer = Layer.effect(
       })
       const request = {
         ...base,
+        nativeTools: modelHook.nativeTools ?? base.nativeTools,
         model:
           modelHook.baseURL !== undefined && modelHook.baseURL !== baseURL
             ? { ...base.model, api: base.model.api.with({ baseURL: modelHook.baseURL }) }

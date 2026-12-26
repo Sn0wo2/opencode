@@ -346,8 +346,9 @@ const assistant = (
     .map((item) => toolResult(item, canReplay ? nativeMetadata(metadataKey, item.native) : undefined))
     .filter((message) => message !== undefined)
     .map(Message.tool)
-  if (meaningful.length === 0) return results
-  return [Message.make({ id: message.id, role: "assistant", content: meaningful }), ...results]
+  const native = canReplay && !cut ? nativeMetadata(metadataKey, message.native) : undefined
+  if (meaningful.length === 0 && !Array.isArray(native?.[metadataKey]?.server_tool_calls)) return results
+  return [Message.make({ id: message.id, role: "assistant", content: meaningful, native }), ...results]
 }
 
 const EFFORT_VARIANTS = new Set<string>(ReasoningEfforts)

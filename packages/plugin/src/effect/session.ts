@@ -83,6 +83,7 @@ export interface SessionModelResolve {
 }
 
 export interface SessionModelRequest {
+  nativeTools?: ReadonlyArray<Record<string, unknown>>
   readonly sessionID: Session.ID
   readonly agent: Agent.ID
   readonly model: Model.Ref

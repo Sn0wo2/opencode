@@ -3132,12 +3132,14 @@ export type ConfigEntry =
                 compatibility?: ModelCompatibility
                 package?: string
                 realtime?: ModelRealtime
+                nativeTools?: Array<{ [x: string]: JsonValue }>
                 settings?: ConfigModelSettings
                 headers?: { [x: string]: string }
                 body?: { [x: string]: JsonValue }
                 capabilities?: ConfigModelCapabilities
                 variants?: Array<{
                   id: string
+                  nativeTools?: Array<{ [x: string]: JsonValue }>
                   settings?: ConfigModelVariantSettings
                   headers?: { [x: string]: string }
                   body?: { [x: string]: JsonValue }

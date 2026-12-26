@@ -409,6 +409,14 @@ export const compile = Effect.fn("LLM.compile")(function* (request: TextRequest,
   if (isCustom(api)) return { request: prepareRequest(request), api, body: undefined, prepared: undefined }
   const resolved = prepareRequest(yield* requireBaseURL(request))
   const body = Protocol.withNative(api.protocol, resolved, yield* api.protocol.body.from(resolved))
+  if (resolved.nativeTools?.length) {
+    const target = api.protocol.id === "bedrock-converse" ? (body.toolConfig ??= {}) : body
+    if (!ProviderShared.isRecord(target))
+      return yield* ProviderShared.invalidRequest("Expected an object for toolConfig")
+    if (target.tools !== undefined && !Array.isArray(target.tools))
+      return yield* ProviderShared.invalidRequest("Expected an array for tools")
+    target.tools = [...(target.tools ?? []), ...resolved.nativeTools]
+  }
   const prepared = yield* prepareTransport(api, body, resolved, options)
   return { request: resolved, api, body, prepared }
 })

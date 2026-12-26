@@ -23,6 +23,8 @@ pub struct TextRequest {
     /// Wire tool declarations sent to the model. Prefer [`TextRequest::tools`] / [`TextRequest::tool`]
     /// when passing executable [`Tool`]s so their handlers stay attached for [`crate::Client::agent_loop`].
     pub tools: Vec<ToolEntry>,
+    /// Provider-hosted declarations in the target API's wire format.
+    pub native_tools: Vec<Map<String, serde_json::Value>>,
     /// Constraint controlling how the model may invoke tools.
     pub tool_choice: Option<ToolChoice>,
     /// Maximum number of output tokens to generate.
@@ -80,6 +82,7 @@ impl TextRequest {
             system: Vec::new(),
             messages: messages.into_iter().collect(),
             tools: Vec::new(),
+            native_tools: Vec::new(),
             tool_choice: None,
             max_tokens: None,
             temperature: None,

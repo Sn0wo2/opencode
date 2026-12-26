@@ -441,6 +441,8 @@ export const make = Effect.gen(function* () {
         if (tools.interrupted && tools.failure) return yield* Effect.failCause(tools.failure)
         if (tools.interrupted && Exit.isFailure(joined)) return yield* Effect.failCause(joined.cause)
         if (record.failure) return yield* new StepFailedError({ error: record.failure })
+        if (record.finish?.rawFinish === "pause_turn")
+          return Outcome.Completed({ needsContinuation: !endsTurn && !input.lastStep })
         const needsContinuation = !endsTurn && !input.lastStep && record.needsContinuation
         if (record.finish?.finish === "length") return Outcome.OutputLimit({ needsContinuation })
         // A tool-calls finish that carried no tool calls is as empty as a bare stop.

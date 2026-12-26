@@ -62,9 +62,10 @@ export type TextRequestInput<
  */
 export type TextInput<M extends Model = Model, MessageInput = Message.Input> = Omit<
   TextRequestFields<M>,
-  "tools" | "toolChoice"
+  "tools" | "nativeTools" | "toolChoice"
 > & {
   readonly tools?: never
+  readonly nativeTools?: never
   readonly toolChoice?: never
 } & PromptOrMessages<MessageInput>
 
@@ -123,6 +124,7 @@ interface TextRequestFields<
    * `Message.tools({ add: tools })` leading the history.
    */
   readonly tools?: Tools
+  readonly nativeTools?: TextRequest["nativeTools"]
   /** A mode, or `{ type: "tool", name }` to force one of `tools`. A string is always a mode. */
   readonly toolChoice?: Choice & CheckedChoice<NoInfer<Choice>, NoInfer<Tools>>
   /** Portable reasoning effort, clamped to the model's declared capabilities (unknown strings pass through) and lowered to its protocol's `native` field. */
@@ -161,11 +163,12 @@ export const text = <const M extends Model>(input: TextInput<M>, options?: Strea
 
 const validatePlainInput = (input: {
   readonly tools?: unknown
+  readonly nativeTools?: unknown
   readonly toolChoice?: unknown
   readonly messages?: ReadonlyArray<Message | Message.Input>
 }): Effect.Effect<void, AIError> => {
   const detail =
-    input.tools !== undefined
+    input.tools !== undefined || input.nativeTools !== undefined
       ? "takes plain input without `tools`, not a built `TextRequest`"
       : input.toolChoice !== undefined
         ? "takes plain input without `toolChoice`"
@@ -400,6 +403,7 @@ export const request = <
     system: systemParts(input.system),
     messages: input.prompt === undefined ? (input.messages ?? []).map(Message.make) : [Message.user(input.prompt)],
     tools,
+    ...(input.nativeTools?.length ? { nativeTools: input.nativeTools } : {}),
     toolChoice: input.toolChoice === undefined ? undefined : toolChoice(input.toolChoice),
     ...mergeGeneration(input),
     reasoning: input.reasoning,

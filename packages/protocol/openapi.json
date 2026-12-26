@@ -22945,6 +22945,12 @@
           "realtime": {
             "$ref": "#/components/schemas/Model.Realtime"
           },
+          "nativeTools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
           "settings": {
             "$ref": "#/components/schemas/Config.Model.Settings"
           },
@@ -22967,6 +22973,12 @@
               "properties": {
                 "id": {
                   "type": "string"
+                },
+                "nativeTools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
                 },
                 "settings": {
                   "$ref": "#/components/schemas/Config.Model.VariantSettings"

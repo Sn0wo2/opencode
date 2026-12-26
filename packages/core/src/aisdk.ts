@@ -118,14 +118,29 @@ function prepareOptions(
 
   options.fetch = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const opts = { ...(init ?? {}) }
-    if (typeof opts.body === "string" && model.body !== undefined) {
-      const decoded = Option.getOrUndefined(decodeJsonRecord(opts.body))
+    const call = callFetch.getStore()
+    const tools = call?.nativeTools
+    if (typeof opts.body === "string" && (model.body !== undefined || tools?.length)) {
+      const decoded: Record<string, unknown> | undefined = Option.getOrUndefined(decodeJsonRecord(opts.body))
       if (decoded) {
-        opts.body = JSON.stringify(Provider.mergeOverlay(decoded, model.body))
+        const inference = tools?.length && ("messages" in decoded || "input" in decoded || "contents" in decoded)
+        if (inference) {
+          const headers = new Headers(opts.headers ?? (input instanceof Request ? input.headers : undefined))
+          if (headers.get("authorization")?.startsWith("AWS4-"))
+            invalid("Use the native Bedrock provider to sign requests with native tools")
+          const target = packageName === "@ai-sdk/amazon-bedrock" ? (decoded.toolConfig ??= {}) : decoded
+          if (!isRecord(target)) invalid("Expected an object for toolConfig")
+          if (target.tools !== undefined && !Array.isArray(target.tools)) invalid("Expected an array for tools")
+          target.tools = [...(target.tools ?? []), ...tools]
+          headers.delete("content-length")
+          opts.headers = headers
+        }
+        if (inference || model.body !== undefined)
+          opts.body = JSON.stringify(model.body === undefined ? decoded : Provider.mergeOverlay(decoded, model.body))
       }
     }
     const target = settings.apiKey === IDENTITY_KEY ? identityBearer(input, opts, bearer?.()) : { input, init: opts }
-    return (callFetch.getStore() ?? outbound)(target.input, target.init)
+    return (call?.fetch ?? outbound)(target.input, target.init)
   }
 
   return options
@@ -134,7 +149,7 @@ function prepareOptions(
 const isFetch = (value: unknown): value is typeof globalThis.fetch => typeof value === "function"
 
 // The SDK's fetch is baked into the cached language model, so each call's `fetch` rides along in async context.
-const callFetch = new AsyncLocalStorage<Api.Fetch>()
+const callFetch = new AsyncLocalStorage<{ fetch: Api.Fetch; nativeTools: TextRequest["nativeTools"] }>()
 
 export class InitError extends Schema.TaggedError<InitError>()("AISDK.InitError", {
   providerID: Provider.ID,
@@ -322,7 +337,11 @@ function modelFromLanguage(info: RuntimeInfo, entry: LanguageEntry) {
         invalid,
       )
       const send = (options: LanguageModelV3CallOptions) =>
-        Promise.try(() => callFetch.run(context.fetch, () => entry.language.doStream(options)))
+        Promise.try(() =>
+          callFetch.run({ fetch: context.fetch, nativeTools: request.nativeTools }, () =>
+            entry.language.doStream(options),
+          ),
+        )
       const sendReadable = (options: LanguageModelV3CallOptions): ReturnType<typeof send> =>
         send(options).catch((error) => {
           const readable = withoutRefusedMedia(options, error)

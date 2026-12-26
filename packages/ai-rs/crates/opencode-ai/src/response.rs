@@ -23,6 +23,7 @@ pub struct ResponseFold {
     invalid_inputs: Vec<ToolInputErrorEvent>,
     usage: Option<Usage>,
     finish: Option<FinishDetails>,
+    native: Option<NativeMetadata>,
     text_slots: HashMap<String, usize>,
     reasoning_slots: HashMap<String, usize>,
 }
@@ -104,6 +105,7 @@ impl ResponseFold {
                 if ev.usage.is_some() {
                     self.usage = ev.usage;
                 }
+                self.native = ev.native;
                 self.finish = Some(ev.finish);
             }
             StreamEvent::ToolInputError(ev) => {
@@ -190,6 +192,7 @@ impl ResponseFold {
                 if ev.usage.is_some() {
                     self.usage = ev.usage.clone();
                 }
+                self.native.clone_from(&ev.native);
                 self.finish = Some(ev.finish.clone());
             }
             StreamEvent::ToolInputError(ev) => {
@@ -207,7 +210,10 @@ impl ResponseFold {
     pub fn complete(self) -> Option<TextResponse> {
         let finish = self.finish?;
         Some(TextResponse {
-            message: AssistantMessage::new(self.content),
+            message: AssistantMessage {
+                content: self.content,
+                native: self.native,
+            },
             usage: self.usage,
             finish,
         })
@@ -217,7 +223,10 @@ impl ResponseFold {
     pub fn into_parts(self) -> (Option<TextResponse>, Vec<ToolInputErrorEvent>) {
         let invalid = self.invalid_inputs;
         let response = self.finish.map(|finish| TextResponse {
-            message: AssistantMessage::new(self.content),
+            message: AssistantMessage {
+                content: self.content,
+                native: self.native,
+            },
             usage: self.usage,
             finish,
         });
@@ -226,7 +235,10 @@ impl ResponseFold {
 
     /// Snapshot the assistant message accumulated so far.
     pub fn assistant_message(&self) -> AssistantMessage {
-        AssistantMessage::new(self.content.clone())
+        AssistantMessage {
+            content: self.content.clone(),
+            native: self.native.clone(),
+        }
     }
 
     /// Borrow the latest usage observed in this step.

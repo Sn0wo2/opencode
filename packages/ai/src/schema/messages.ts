@@ -491,6 +491,7 @@ export interface TextRequest<M extends Model = Model>
   readonly system: ReadonlyArray<SystemPart>
   readonly messages: ReadonlyArray<Message>
   readonly tools: ReadonlyArray<ToolEntry>
+  readonly nativeTools?: ReadonlyArray<Record<string, unknown>>
   readonly toolChoice?: ToolChoice
   /** Portable reasoning effort, clamped to the model's declared capabilities (unknown strings pass through) and lowered to its protocol's `native` field. */
   readonly reasoning?: ReasoningEffort

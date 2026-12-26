@@ -27,6 +27,23 @@ export const Plugin = define({
       ctx.event,
       ctx.integration.reload().pipe(Effect.andThen(ctx.provider.reload())),
     )
+    yield* ctx.session.hook("model.request", (event) =>
+      Effect.sync(() => {
+        if (event.kind !== "primary") return
+        const { providerID, id, variant } = event.model
+        let tools: typeof event.nativeTools
+        let override: typeof event.nativeTools
+        for (const entry of loaded.entries) {
+          if (entry.type !== "document") continue
+          const model = entry.info.providers?.[providerID]?.models?.[id]
+          if (!model) continue
+          tools = model.nativeTools ?? tools
+          if (variant !== undefined)
+            override = model.variants?.find((item) => item.id === variant)?.nativeTools ?? override
+        }
+        if (override ?? tools) event.nativeTools = structuredClone(override ?? tools)
+      }),
+    )
     // A provider that names an identity sends that identity's token. Its sign-in is the identity's (see
     // ConfigIdentityPlugin), so it gets no key method of its own, and no entry when it has no integration of its own.
     yield* ctx.integration.transform((integrations) => {

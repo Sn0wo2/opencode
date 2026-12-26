@@ -793,11 +793,18 @@ fn lower_messages(
             }
             Message::Assistant(assistant) => {
                 // Skip reasoning-only / whitespace-only assistant messages without burning cache markers.
-                let is_empty_assistant = assistant.content.iter().all(|part| match part {
-                    AssistantContentPart::Reasoning(_) => true,
-                    AssistantContentPart::Text(t) => t.text.trim().is_empty(),
-                    _ => false,
-                });
+                let server_tool_calls = assistant
+                    .native
+                    .as_ref()
+                    .and_then(|m| m.get(metadata_key))
+                    .and_then(|m| m.get("server_tool_calls"))
+                    .filter(|v| v.is_array());
+                let is_empty_assistant = server_tool_calls.is_none()
+                    && assistant.content.iter().all(|part| match part {
+                        AssistantContentPart::Reasoning(_) => true,
+                        AssistantContentPart::Text(t) => t.text.trim().is_empty(),
+                        _ => false,
+                    });
                 if is_empty_assistant {
                     continue;
                 }
@@ -921,6 +928,9 @@ fn lower_messages(
                 }
                 if !tool_calls.is_empty() {
                     obj.insert("tool_calls".into(), Value::Array(tool_calls));
+                }
+                if let Some(calls) = server_tool_calls {
+                    obj.insert("server_tool_calls".into(), calls.clone());
                 }
                 if (replays_structured || hooks.replay_reasoning_details)
                     && let Some(details_vec) = details
@@ -1798,6 +1808,7 @@ impl<'de> Deserialize<'de> for LossyReasoningDetails {
 
 #[derive(Default)]
 struct WireDelta<'a> {
+    web: Map<String, Value>,
     content: Option<Cow<'a, str>>,
     refusal: Option<Cow<'a, str>>,
     configured_reasoning: Option<Cow<'a, str>>,
@@ -1854,6 +1865,12 @@ impl<'de, 'c> DeserializeSeed<'de> for WireDeltaSeed<'c> {
                                 map.next_value::<LossyContentFilterCategory>()?.0;
                         }
                         "tool_calls" => out.tool_calls = map.next_value::<LossyToolCalls<'de>>()?.0,
+                        "server_tool_calls" | "annotations" => {
+                            let value = map.next_value::<Value>()?;
+                            if value.is_array() {
+                                out.web.insert(key.0.into_owned(), value);
+                            }
+                        }
                         other if self.configured == Some(other) => {
                             out.configured_reasoning = map.next_value::<LossyStr<'de>>()?.0;
                         }
@@ -2099,6 +2116,7 @@ enum ReasoningTextState {
 }
 
 pub struct ParserState {
+    web: Map<String, Value>,
     metadata_key: String,
     configured_reasoning_field: Option<String>,
     observed_reasoning_field: Option<String>,
@@ -2131,6 +2149,7 @@ impl ParserState {
             reasoning_text: ReasoningTextState::Unseen,
             reasoning_details: None,
             reasoning_opaque: None,
+            web: Map::new(),
             require_finish_reason: request
                 .model
                 .compatibility()
@@ -2332,6 +2351,7 @@ impl ParserState {
                 }
                 None => None,
             };
+            self.web.append(&mut delta.web);
             let detail_delta = delta.reasoning_details.take();
             if let Some(ref incoming) = detail_delta {
                 let details = self.reasoning_details.get_or_insert_with(Vec::new);
@@ -2785,7 +2805,11 @@ impl ParserState {
             finish,
             usage: self.usage.take(),
             message: None,
-            native: None,
+            native: (!self.web.is_empty()).then(|| {
+                let mut meta = NativeMetadata::new();
+                meta.insert(self.metadata_key.clone(), std::mem::take(&mut self.web));
+                meta
+            }),
         }));
         Ok(events)
     }
